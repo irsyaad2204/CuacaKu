@@ -13,6 +13,7 @@ import {
   TextInput,
   Pressable,
   ActivityIndicator,
+  StatusBar,
   StyleSheet,
 } from 'react-native';
 
@@ -23,7 +24,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { COLORS } from '../constants/colors';
+import {
+  useTheme,
+  useThemedStyles,
+} from '../context/ThemeContext';
 
 import {
   AIRPORTS,
@@ -49,9 +53,14 @@ const EMPTY_RESULT = {
   fetchedAt: null,
 };
 
-export default function AviationScreen({
-  onClose,
-}) {
+// ============================================
+// AVIATION SCREEN
+// ============================================
+
+export default function AviationScreen({ onClose }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   const [airport, setAirport] =
     useState(DEFAULT_AIRPORT);
 
@@ -60,14 +69,13 @@ export default function AviationScreen({
   const [tab, setTab] = useState('metar');
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [message, setMessage] = useState('');
 
   const [result, setResult] =
     useState(EMPTY_RESULT);
 
   const controllerRef = useRef(null);
   const lastRequest = useRef(0);
-
-  const [message, setMessage] = useState('');
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -79,22 +87,19 @@ export default function AviationScreen({
 
       const current = controllerRef.current;
       controllerRef.current = null;
-
       current?.abort();
     };
   }, []);
 
-  // ============================================
-  // LOAD METAR AND TAF
-  // ============================================
+  // ==========================================
+  // LOAD DATA
+  // ==========================================
 
   async function loadData(selected = airport) {
     if (controllerRef.current) return;
 
     if (Date.now() - lastRequest.current < 3000) {
-      setMessage(
-        'Beri jeda beberapa detik sebelum memperbarui.'
-      );
+      setMessage('Beri jeda sebelum memperbarui.');
       return;
     }
 
@@ -137,7 +142,6 @@ export default function AviationScreen({
 
     try {
       const metar = await fetchReport('metar');
-
       const taf = await fetchReport('taf');
 
       if (controllerRef.current !== controller) {
@@ -164,9 +168,9 @@ export default function AviationScreen({
     }
   }
 
-  // ============================================
+  // ==========================================
   // AIRPORT SEARCH
-  // ============================================
+  // ==========================================
 
   const filtered = AIRPORTS.filter(item =>
     `${item.name} ${item.city} ${item.icao} ${item.iata}`
@@ -191,31 +195,38 @@ export default function AviationScreen({
     });
   }
 
-  // ============================================
-  // MAIN SCREEN
-  // ============================================
+  function handleBack() {
+    if (picker) {
+      setPicker(false);
+      setMessage('');
+    } else {
+      onClose();
+    }
+  }
 
   const metar = result.metar;
   const taf = result.taf;
+
+  // ==========================================
+  // MAIN UI
+  // ==========================================
 
   return (
     <Modal
       visible
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleBack}
     >
       <SafeAreaView style={styles.container}>
 
+        <StatusBar barStyle={colors.statusBar} />
+
         <View style={styles.header}>
-          <Pressable onPress={
-            picker
-              ? () => setPicker(false)
-              : onClose
-          }>
+          <Pressable onPress={handleBack}>
             <Ionicons
               name="arrow-back"
               size={25}
-              color={COLORS.text}
+              color={colors.text}
             />
           </Pressable>
 
@@ -232,7 +243,7 @@ export default function AviationScreen({
             <Ionicons
               name="refresh-outline"
               size={24}
-              color={COLORS.primary}
+              color={colors.primary}
             />
           </Pressable>
         </View>
@@ -245,20 +256,20 @@ export default function AviationScreen({
 
           {picker ? (
             <>
-              {/* AIRPORT PICKER */}
+              {/* SEARCH AIRPORT */}
 
               <View style={styles.searchBox}>
                 <Ionicons
                   name="search-outline"
                   size={22}
-                  color={COLORS.muted}
+                  color={colors.muted}
                 />
 
                 <TextInput
                   value={query}
                   onChangeText={setQuery}
                   placeholder="Nama, kota, ICAO, IATA..."
-                  placeholderTextColor={COLORS.muted}
+                  placeholderTextColor={colors.muted}
                   style={styles.input}
                 />
               </View>
@@ -272,7 +283,7 @@ export default function AviationScreen({
                   <View style={styles.iconBox}>
                     <Ionicons
                       name="airplane-outline"
-                      color={COLORS.primary}
+                      color={colors.primary}
                       size={24}
                     />
                   </View>
@@ -293,7 +304,7 @@ export default function AviationScreen({
 
                   <Ionicons
                     name="chevron-forward"
-                    color={COLORS.muted}
+                    color={colors.muted}
                     size={20}
                   />
                 </Pressable>
@@ -317,14 +328,13 @@ export default function AviationScreen({
                     Masukkan kode ICAO empat huruf.
                   </Text>
                 )}
-
             </>
           ) : (
             <>
               {/* AIRPORT BANNER */}
 
               <LinearGradient
-                colors={['#0054CC', '#00BCE6']}
+                colors={colors.weatherGradient}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.banner}
@@ -344,8 +354,11 @@ export default function AviationScreen({
                 </Text>
 
                 <Text style={styles.bannerText}>
-                  {[airport.city, airport.icao, airport.iata]
-                    .filter(Boolean).join(' · ')}
+                  {[
+                    airport.city,
+                    airport.icao,
+                    airport.iata,
+                  ].filter(Boolean).join(' · ')}
                 </Text>
 
                 <Text style={styles.bannerText}>
@@ -411,7 +424,7 @@ export default function AviationScreen({
               {loading && (
                 <View style={styles.loading}>
                   <ActivityIndicator
-                    color={COLORS.primary}
+                    color={colors.primary}
                   />
 
                   <Text style={styles.muted}>
@@ -422,11 +435,12 @@ export default function AviationScreen({
 
               {!!result.fetchedAt && (
                 <Text style={styles.muted}>
-                  Diambil: {formatUTC(result.fetchedAt)}
+                  Permintaan terakhir:
+                  {' '}{formatUTC(result.fetchedAt)}
                 </Text>
               )}
 
-              {/* METAR CONTENT */}
+              {/* METAR */}
 
               {tab === 'metar' && !!metar && (
                 <>
@@ -440,7 +454,8 @@ export default function AviationScreen({
                     </Text>
 
                     <Text style={styles.muted}>
-                      Observasi: {formatUTC(metar.obsTime)}
+                      Observasi:
+                      {' '}{formatUTC(metar.obsTime)}
                     </Text>
                   </View>
 
@@ -496,8 +511,8 @@ export default function AviationScreen({
                   </View>
 
                   <Text style={styles.muted}>
-                    SM = statute mile. Nilai kosong
-                    berarti parameter tidak tersedia.
+                    SM = statute mile. Tanda — berarti
+                    parameter tidak tersedia.
                   </Text>
 
                   <RawReport
@@ -507,7 +522,7 @@ export default function AviationScreen({
                 </>
               )}
 
-              {/* TAF CONTENT */}
+              {/* TAF */}
 
               {tab === 'taf' && !!taf && (
                 <>
@@ -543,7 +558,7 @@ export default function AviationScreen({
                 </>
               )}
 
-              {/* EMPTY / ERROR STATE */}
+              {/* ERROR STATE */}
 
               {!!result.fetchedAt &&
                 !loading &&
@@ -551,7 +566,7 @@ export default function AviationScreen({
                   <View style={styles.notice}>
                     <Text style={styles.noticeText}>
                       {result[`${tab}Error`] ||
-                        `Laporan ${tab.toUpperCase()} tidak tersedia untuk bandara ini.`}
+                        `Laporan ${tab.toUpperCase()} tidak tersedia.`}
                     </Text>
 
                     <Text style={styles.muted}>
@@ -561,73 +576,25 @@ export default function AviationScreen({
                   </View>
                 )}
 
-              {/* BMKG OFFICIAL LINKS */}
+              {/* OFFICIAL LINKS */}
 
               <Text style={styles.sectionTitle}>
                 Sumber Resmi
               </Text>
 
-              <Pressable
-                style={styles.airportCard}
-                onPress={() =>
-                  openURL(
-                    'https://web-aviation.bmkg.go.id/web/metar_speci.php'
-                  )
-                }
-              >
-                <Ionicons
-                  name="cloud-outline"
-                  size={25}
-                  color={COLORS.primary}
-                />
+              <OfficialLink
+                icon="cloud-outline"
+                title="METAR / SPECI BMKG"
+                subtitle="Pengamatan cuaca penerbangan"
+                url="https://web-aviation.bmkg.go.id/web/metar_speci.php"
+              />
 
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.title}>
-                    METAR / SPECI BMKG
-                  </Text>
-
-                  <Text style={styles.muted}>
-                    Pengamatan cuaca penerbangan
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="open-outline"
-                  color={COLORS.primary}
-                  size={20}
-                />
-              </Pressable>
-
-              <Pressable
-                style={styles.airportCard}
-                onPress={() =>
-                  openURL(
-                    'https://web-aviation.bmkg.go.id/web/taf.php'
-                  )
-                }
-              >
-                <Ionicons
-                  name="partly-sunny-outline"
-                  size={25}
-                  color={COLORS.primary}
-                />
-
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.title}>
-                    TAF BMKG
-                  </Text>
-
-                  <Text style={styles.muted}>
-                    Prakiraan cuaca penerbangan
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="open-outline"
-                  color={COLORS.primary}
-                  size={20}
-                />
-              </Pressable>
+              <OfficialLink
+                icon="partly-sunny-outline"
+                title="TAF BMKG"
+                subtitle="Prakiraan cuaca penerbangan"
+                url="https://web-aviation.bmkg.go.id/web/taf.php"
+              />
             </>
           )}
 
@@ -649,17 +616,20 @@ export default function AviationScreen({
   );
 }
 
-// ==============================================
+// ============================================
 // METRIC COMPONENT
-// ==============================================
+// ============================================
 
 function Metric({ icon, title, value }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   return (
     <View style={styles.metricCard}>
       <View style={styles.iconBox}>
         <Ionicons
           name={icon}
-          color={COLORS.primary}
+          color={colors.primary}
           size={24}
         />
       </View>
@@ -675,11 +645,13 @@ function Metric({ icon, title, value }) {
   );
 }
 
-// ==============================================
-// RAW AVIATION REPORT
-// ==============================================
+// ============================================
+// RAW REPORT
+// ============================================
 
 function RawReport({ title, value }) {
+  const styles = useThemedStyles(createStyles);
+
   return (
     <View style={styles.rawCard}>
       <Text style={styles.rawTitle}>
@@ -687,246 +659,301 @@ function RawReport({ title, value }) {
       </Text>
 
       <Text selectable style={styles.rawText}>
-        {value || 'Pesan asli tidak tersedia.'}
+        {typeof value === 'string' && value
+          ? value
+          : 'Pesan asli tidak tersedia.'}
       </Text>
     </View>
   );
 }
 
-// ==============================================
-// STYLING
-// ==============================================
+// ============================================
+// OFFICIAL LINK
+// ============================================
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
+function OfficialLink({
+  icon,
+  title,
+  subtitle,
+  url,
+}) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
-  header: {
-    height: 64,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
+  return (
+    <Pressable
+      style={styles.airportCard}
+      onPress={() => openURL(url)}
+    >
+      <View style={styles.iconBox}>
+        <Ionicons
+          name={icon}
+          size={24}
+          color={colors.primary}
+        />
+      </View>
 
-  headerTitle: {
-    color: COLORS.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
+      <View style={{ flex: 1 }}>
+        <Text style={styles.title}>
+          {title}
+        </Text>
 
-  content: {
-    padding: 20,
-    paddingTop: 10,
-    paddingBottom: 30,
-    gap: 14,
-  },
+        <Text style={styles.muted}>
+          {subtitle}
+        </Text>
+      </View>
 
-  banner: {
-    borderRadius: 18,
-    padding: 22,
-    gap: 10,
-  },
+      <Ionicons
+        name="open-outline"
+        size={20}
+        color={colors.primary}
+      />
+    </Pressable>
+  );
+}
 
-  bannerLabel: {
-    color: '#DDF5FF',
-    fontSize: 12,
-  },
+// ============================================
+// DYNAMIC STYLES
+// ============================================
 
-  bannerTitle: {
-    fontSize: 25,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
+function createStyles(colors) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
 
-  bannerText: {
-    color: '#EAF7FF',
-    fontSize: 12,
-    lineHeight: 19,
-  },
+    header: {
+      height: 64,
+      paddingHorizontal: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
 
-  selectButton: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 13,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255,255,255,0.20)',
-    marginTop: 5,
-  },
+    headerTitle: {
+      color: colors.text,
+      fontSize: 18,
+      fontWeight: '700',
+    },
 
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
+    content: {
+      padding: 20,
+      paddingTop: 10,
+      paddingBottom: 30,
+      gap: 14,
+    },
 
-  tabs: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 5,
-    gap: 5,
-  },
+    banner: {
+      borderRadius: 18,
+      padding: 22,
+      gap: 10,
+    },
 
-  tab: {
-    flex: 1,
-    borderRadius: 9,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
+    bannerLabel: {
+      color: '#DDF5FF',
+      fontSize: 12,
+    },
 
-  activeTab: {
-    backgroundColor: COLORS.primary,
-  },
+    bannerTitle: {
+      fontSize: 25,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
 
-  primaryButton: {
-    borderRadius: 12,
-    backgroundColor: COLORS.primary,
-    padding: 16,
-    alignItems: 'center',
-  },
+    bannerText: {
+      color: '#EAF7FF',
+      fontSize: 12,
+      lineHeight: 19,
+    },
 
-  sectionTitle: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: '700',
-    marginTop: 5,
-  },
+    selectButton: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      padding: 13,
+      borderRadius: 11,
+      backgroundColor: 'rgba(255,255,255,0.20)',
+      marginTop: 5,
+    },
 
-  title: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 20,
-  },
+    buttonText: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '700',
+    },
 
-  muted: {
-    color: COLORS.muted,
-    fontSize: 11,
-    lineHeight: 18,
-  },
+    tabs: {
+      flexDirection: 'row',
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      padding: 5,
+      gap: 5,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  link: {
-    color: COLORS.primary,
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 3,
-  },
+    tab: {
+      flex: 1,
+      borderRadius: 9,
+      paddingVertical: 13,
+      alignItems: 'center',
+    },
 
-  metrics: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
+    activeTab: {
+      backgroundColor: colors.activeTab,
+    },
 
-  metricCard: {
-    width: '48%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 15,
-    gap: 9,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
+    primaryButton: {
+      borderRadius: 12,
+      backgroundColor: colors.activeTab,
+      padding: 16,
+      alignItems: 'center',
+    },
 
-  metricValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.text,
-  },
+    sectionTitle: {
+      color: colors.text,
+      fontSize: 15,
+      fontWeight: '700',
+      marginTop: 5,
+    },
 
-  iconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: '#EAF4FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+    title: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: '700',
+      lineHeight: 20,
+    },
 
-  airportCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 13,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
+    muted: {
+      color: colors.muted,
+      fontSize: 11,
+      lineHeight: 18,
+    },
 
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    backgroundColor: '#EAF0F6',
-    gap: 10,
-  },
+    link: {
+      color: colors.primary,
+      fontSize: 11,
+      fontWeight: '600',
+      marginTop: 3,
+    },
 
-  input: {
-    flex: 1,
-    fontSize: 13,
-    color: COLORS.text,
-    paddingVertical: 15,
-  },
+    metrics: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
 
-  card: {
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 13,
-    gap: 10,
-  },
+    metricCard: {
+      width: '48%',
+      backgroundColor: colors.surface,
+      borderRadius: 14,
+      padding: 15,
+      gap: 9,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  notice: {
-    backgroundColor: '#FFF4DF',
-    borderRadius: 12,
-    padding: 14,
-    gap: 7,
-  },
+    metricValue: {
+      fontSize: 20,
+      fontWeight: '800',
+      color: colors.text,
+    },
 
-  noticeText: {
-    fontSize: 12,
-    color: '#925B0B',
-    lineHeight: 19,
-  },
+    iconBox: {
+      width: 42,
+      height: 42,
+      borderRadius: 12,
+      backgroundColor: colors.surfaceSecondary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
 
-  rawCard: {
-    backgroundColor: '#10223B',
-    padding: 17,
-    borderRadius: 13,
-    gap: 12,
-  },
+    airportCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 13,
+      padding: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 11,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  rawTitle: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
+    searchBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      backgroundColor: colors.input,
+      gap: 10,
+    },
 
-  rawText: {
-    color: '#BEE7FF',
-    fontSize: 12,
-    fontFamily: 'monospace',
-    lineHeight: 22,
-  },
+    input: {
+      flex: 1,
+      fontSize: 13,
+      color: colors.text,
+      paddingVertical: 15,
+    },
 
-  loading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 15,
-    gap: 10,
-  },
+    card: {
+      padding: 16,
+      backgroundColor: colors.surface,
+      borderRadius: 13,
+      gap: 10,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
 
-  footer: {
-    fontSize: 10,
-    color: COLORS.muted,
-    textAlign: 'center',
-    lineHeight: 17,
-  },
-});
+    notice: {
+      backgroundColor: colors.warningBackground,
+      borderRadius: 12,
+      padding: 14,
+      gap: 7,
+    },
+
+    noticeText: {
+      fontSize: 12,
+      color: colors.warning,
+      lineHeight: 19,
+    },
+
+    rawCard: {
+      backgroundColor: '#10223B',
+      padding: 17,
+      borderRadius: 13,
+      gap: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+
+    rawTitle: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '700',
+    },
+
+    rawText: {
+      color: '#BEE7FF',
+      fontSize: 12,
+      fontFamily: 'monospace',
+      lineHeight: 22,
+    },
+
+    loading: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 15,
+      gap: 10,
+    },
+
+    footer: {
+      fontSize: 10,
+      color: colors.muted,
+      textAlign: 'center',
+      lineHeight: 17,
+    },
+  });
+}

@@ -27,14 +27,17 @@ import {
 import EarthquakeSyncStatus from
   '../components/EarthquakeSyncStatus';
 
+import LoadingSkeleton from
+  '../components/LoadingSkeleton';
+
 import {
   useTheme,
   useThemedStyles,
 } from '../context/ThemeContext';
 
-// ==============================================
+// ============================================
 // HOME SCREEN
-// ==============================================
+// ============================================
 
 export default function HomeScreen({
   weather,
@@ -46,27 +49,38 @@ export default function HomeScreen({
   onEarthquake,
 }) {
   const { colors } = useTheme();
-
   const styles = useThemedStyles(createStyles);
+
+  const weatherLoading =
+    weatherState?.loading &&
+    weatherState?.data == null;
+
+  const earthquakeLoading =
+    earthquakeState?.loading &&
+    !earthquake;
 
   return (
     <>
-      {/* WEATHER STATUS */}
+      {/* WEATHER INFORMATION */}
 
-      {weatherState && (
-        <ApiStatus state={weatherState} />
+      {weatherLoading ? (
+        <LoadingSkeleton type="weather" />
+      ) : (
+        <>
+          {weatherState && (
+            <ApiStatus state={weatherState} />
+          )}
+
+          <Pressable onPress={onWeather}>
+            <WeatherCard
+              weather={weather}
+              location={location}
+            />
+          </Pressable>
+        </>
       )}
 
-      {/* WEATHER CARD */}
-
-      <Pressable onPress={onWeather}>
-        <WeatherCard
-          weather={weather}
-          location={location}
-        />
-      </Pressable>
-
-      {/* WEATHER DETAIL BUTTON */}
+      {/* WEATHER DETAIL */}
 
       <Pressable
         style={styles.detailButton}
@@ -101,15 +115,15 @@ export default function HomeScreen({
         <ApiStatus state={earthquakeState} />
       )}
 
-      {/* EARTHQUAKE SYNCHRONIZATION */}
-
       <EarthquakeSyncStatus
         state={earthquakeState}
       />
 
-      {/* EARTHQUAKE CARD */}
+      {/* EARTHQUAKE INFORMATION */}
 
-      {!!earthquake ? (
+      {earthquakeLoading ? (
+        <LoadingSkeleton type="earthquake" />
+      ) : earthquake ? (
         <>
           <Pressable onPress={onEarthquake}>
             <EarthquakeCard
@@ -117,8 +131,6 @@ export default function HomeScreen({
               interactive={false}
             />
           </Pressable>
-
-          {/* EARTHQUAKE LOCATION */}
 
           <View style={styles.locationCard}>
             <View style={styles.iconBox}>
@@ -140,8 +152,6 @@ export default function HomeScreen({
               </Text>
             </View>
           </View>
-
-          {/* FELT EARTHQUAKE INFORMATION */}
 
           {!!earthquake.Dirasakan && (
             <View style={styles.locationCard}>
@@ -165,50 +175,46 @@ export default function HomeScreen({
             </View>
           )}
 
-          {/* REPORT EARTHQUAKE */}
-
           <ReportButton
             earthquake={earthquake}
           />
         </>
       ) : (
-        !earthquakeState?.loading && (
-          <View style={styles.emptyCard}>
+        <View style={styles.emptyCard}>
+          <Ionicons
+            name="pulse-outline"
+            size={43}
+            color={colors.muted}
+          />
+
+          <Text style={styles.emptyTitle}>
+            Informasi gempa belum tersedia
+          </Text>
+
+          <Text style={styles.emptyDescription}>
+            Data terbaru belum berhasil diperoleh.
+            Periksa koneksi internet dan perbarui
+            informasi dari BMKG.
+          </Text>
+
+          <Pressable
+            style={styles.detailButton}
+            onPress={onEarthquake}
+          >
+            <Text style={styles.detailButtonText}>
+              Buka Halaman Gempa
+            </Text>
+
             <Ionicons
-              name="pulse-outline"
-              size={43}
-              color={colors.muted}
+              name="chevron-forward"
+              size={20}
+              color={colors.primary}
             />
-
-            <Text style={styles.emptyTitle}>
-              Informasi gempa belum tersedia
-            </Text>
-
-            <Text style={styles.emptyDescription}>
-              Data terbaru belum berhasil diperoleh.
-              Periksa koneksi internet dan perbarui
-              informasi dari BMKG.
-            </Text>
-
-            <Pressable
-              style={styles.detailButton}
-              onPress={onEarthquake}
-            >
-              <Text style={styles.detailButtonText}>
-                Buka Halaman Gempa
-              </Text>
-
-              <Ionicons
-                name="chevron-forward"
-                size={20}
-                color={colors.primary}
-              />
-            </Pressable>
-          </View>
-        )
+          </Pressable>
+        </View>
       )}
 
-      {/* OFFICIAL SOURCE */}
+      {/* SOURCE INFORMATION */}
 
       <View style={styles.sourceContainer}>
         <Ionicons
@@ -228,14 +234,13 @@ export default function HomeScreen({
         CuacaKu bukan pengganti layanan
         peringatan darurat resmi.
       </Text>
-
     </>
   );
 }
 
-// ==============================================
+// ============================================
 // DYNAMIC STYLES
-// ==============================================
+// ============================================
 
 function createStyles(colors) {
   return StyleSheet.create({

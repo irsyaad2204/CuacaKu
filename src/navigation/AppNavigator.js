@@ -1,3 +1,4 @@
+import PageTransition from '../components/PageTransition';
 
 import React, { useState } from 'react';
 import ConnectionBanner from '../components/ConnectionBanner';
@@ -319,6 +320,7 @@ const latestState = useApi(
 
 <ConnectionBanner />
 
+<PageTransition page={tab}>
 <ScrollView
         key={tab}
         showsVerticalScrollIndicator={false}
@@ -360,6 +362,7 @@ const latestState = useApi(
         {renderScreen()}
 
       </ScrollView>
+</PageTransition>
 
       <BottomNavigation
         active={tab}

@@ -1,3 +1,4 @@
+import AnimatedWeatherIcon from './AnimatedWeatherIcon';
 import React from 'react';
 import { View, Text } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -77,7 +78,6 @@ function WeatherCard({ weather, location, detail }) {
       colors={colors.weatherGradient}
       start={{ x: 0, y: 1 }}
       end={{ x: 1, y: 0 }}
-      locations={[0, 0.7, 1]}
       style={styles.weatherCard}
     >
       <Text style={styles.weatherDate}>
@@ -105,7 +105,7 @@ function WeatherCard({ weather, location, detail }) {
           )}
         </View>
 
-        <WeatherIcon
+        <AnimatedWeatherIcon
           condition={weather?.weather_desc}
           size={125}
         />

@@ -1,0 +1,7379 @@
+﻿========== src/screens/MaritimeScreen.js ==========
+
+import React, {
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import MaritimeWarningScreen from './MaritimeWarningScreen';
+import {
+  View,
+  Text,
+  Modal,
+  FlatList,
+  ScrollView,
+  TextInput,
+  Pressable,
+  ActivityIndicator,
+  StyleSheet,
+} from 'react-native';
+
+import {
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+
+import { Ionicons, Feather } from '@expo/vector-icons';
+
+import { LinearGradient } from 'expo-linear-gradient';
+
+import { API } from '../api/config';
+
+import useApi from '../hooks/useApi';
+
+import { COLORS } from '../constants/colors';
+
+import { openURL } from '../utils/links';
+
+import {
+  valueWithUnit,
+} from '../utils/weather';
+
+import {
+  SectionHeader,
+  MenuItem,
+} from '../components/Common';
+
+import {
+  DEFAULT_MARITIME,
+  getMaritimeURL,
+  getMaritimeRegions,
+  searchMaritimeRegions,
+  getMaritimeForecast,
+  getForecastDays,
+  getMaritimeValidity,
+  getCurrentMaritime,
+  formatMaritimeDate,
+  getWaveColor,
+} from '../api/maritimeApi';
+
+// ==============================================
+// MAIN SCREEN
+// ==============================================
+
+export default function MaritimeScreen() {
+  const [warningTab, setWarningTab] = useState(null);
+  const [region, setRegion] =
+    useState(DEFAULT_MARITIME);
+
+  const [pickerVisible, setPickerVisible] =
+    useState(false);
+
+  const [refresh, setRefresh] = useState(0);
+
+  const [selectedDate, setSelectedDate] =
+    useState(null);
+
+  const [selectedTime, setSelectedTime] =
+    useState(null);
+
+  const [now, setNow] = useState(Date.now());
+
+  const state = useApi(
+    getMaritimeURL(region.code),
+    refresh
+  );
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 60000);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  // Prevent showing another region's forecast.
+  const data =
+    state.data?.code === region.code
+      ? state.data
+      : null;
+
+  const forecast = useMemo(
+    () => getMaritimeForecast(data),
+    [data]
+  );
+
+  const days = useMemo(
+    () => getForecastDays(forecast),
+    [forecast]
+  );
+
+  const validity = getMaritimeValidity(
+    data,
+    now
+  );
+
+  const current =
+    validity === 'valid'
+      ? getCurrentMaritime(forecast, now)
+      : null;
+
+  const activeDate =
+    days.some(([date]) => date === selectedDate)
+      ? selectedDate
+      : current?.local_datetime.slice(0, 10)
+        || days[0]?.[0];
+
+  const dailyForecast =
+    days.find(([date]) =>
+      date === activeDate
+    )?.[1] || [];
+
+  const selectedForecast =
+    dailyForecast.find(item =>
+      item.local_datetime === selectedTime
+    );
+
+  const activeForecast =
+    selectedForecast ||
+    dailyForecast.find(item =>
+      item.local_datetime === current?.local_datetime
+    ) ||
+    dailyForecast[0] ||
+    null;
+
+  function selectRegion(item) {
+    setRegion(item);
+    setSelectedDate(null);
+    setSelectedTime(null);
+    setPickerVisible(false);
+    setNow(Date.now());
+  }
+
+  function refreshData() {
+    setNow(Date.now());
+    setRefresh(value => value + 1);
+  }
+
+  const invalidResponse =
+    !state.loading &&
+    !state.error &&
+    !!state.data &&
+    (!data || forecast.length === 0);
+
+  return (
+    <>
+      {/* REGION SELECTOR */}
+
+      <Pressable
+        style={styles.regionSelector}
+        onPress={() => setPickerVisible(true)}
+      >
+        <View style={styles.regionIcon}>
+          <Ionicons
+            name="location-outline"
+            size={25}
+            color={COLORS.primary}
+          />
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.muted}>
+            Wilayah perairan
+          </Text>
+
+          <Text style={styles.regionName}>
+            {region.name}
+          </Text>
+
+          <Text style={styles.muted}>
+            {region.province || region.code}
+          </Text>
+        </View>
+
+        <Ionicons
+          name="chevron-down"
+          size={21}
+          color={COLORS.primary}
+        />
+      </Pressable>
+
+      {/* REFRESH */}
+
+      <View style={styles.updateRow}>
+        <Text style={[styles.muted, { flex: 1 }]}>
+          {state.updatedAt
+            ? 'Diambil: ' +
+              new Date(state.updatedAt)
+                .toLocaleString('id-ID')
+            : 'Sumber data: BMKG'}
+        </Text>
+
+        <Pressable
+          onPress={refreshData}
+          disabled={state.loading}
+          style={styles.refreshButton}
+          accessibilityLabel="Perbarui prakiraan"
+        >
+          {state.loading ? (
+            <ActivityIndicator
+              color={COLORS.primary}
+            />
+          ) : (
+            <Ionicons
+              name="refresh-outline"
+              size={22}
+              color={COLORS.primary}
+            />
+          )}
+        </Pressable>
+      </View>
+
+      {/* LOADING */}
+
+      {state.loading && (
+        <Notice text="Memuat prakiraan cuaca maritim..." />
+      )}
+
+      {/* ERROR */}
+
+      {!!state.error && (
+        <Notice
+          error
+          text={
+            state.error +
+            (state.stale
+              ? ' Data lama ditampilkan. Pembaruan belum berhasil.'
+              : '')
+          }
+        />
+      )}
+
+      {invalidResponse && (
+        <Notice
+          error
+          text="Format respons prakiraan BMKG tidak dikenali atau data kosong."
+        />
+      )}
+
+      {/* VALIDITY */}
+
+      {!!data && validity === 'expired' && (
+        <Notice
+          error
+          text="Prakiraan telah kedaluwarsa. Jangan gunakan data ini sebagai informasi kondisi laut terkini."
+        />
+      )}
+
+      {!!data && validity === 'future' && (
+        <Notice
+          text="Prakiraan belum memasuki masa berlaku."
+        />
+      )}
+
+      {!!data && validity === 'unknown' && (
+        <Notice
+          error
+          text="Masa berlaku prakiraan belum dapat diverifikasi."
+        />
+      )}
+
+      {/* MAIN FORECAST */}
+
+      {!!activeForecast && (
+        <>
+          <MaritimeHero
+            region={region}
+            forecast={activeForecast}
+            timezone={data?.time_zone}
+          />
+
+          <SectionHeader title="Kondisi Perairan" />
+
+          <View style={styles.metrics}>
+            <Metric
+              icon="wind"
+              feather
+              label="Kecepatan angin"
+              value={valueWithUnit(
+                activeForecast.wind_speed,
+                ' knot'
+              )}
+            />
+
+            <Metric
+              icon="compass-outline"
+              label="Angin dari"
+              value={activeForecast.wind_from}
+            />
+
+            <Metric
+              icon="speedometer-outline"
+              label="Hembusan angin"
+              value={valueWithUnit(
+                activeForecast.wind_gust,
+                ' knot'
+              )}
+            />
+
+            <Metric
+              icon="thermometer-outline"
+              label="Suhu udara"
+              value={valueWithUnit(
+                activeForecast.temp_avg,
+                'Â°C'
+              )}
+            />
+
+            <Metric
+              icon="water-outline"
+              label="Kelembapan"
+              value={valueWithUnit(
+                activeForecast.rh_avg,
+                '%'
+              )}
+            />
+
+            <Metric
+              icon="navigate-outline"
+              label="Kecepatan arus"
+              value={valueWithUnit(
+                activeForecast.current_speed,
+                ' knot'
+              )}
+            />
+
+            <Metric
+              icon="swap-horizontal-outline"
+              label="Arus menuju"
+              value={activeForecast.current_to}
+            />
+
+            <Metric
+              icon="partly-sunny-outline"
+              label="Kondisi cuaca"
+              value={activeForecast.weather}
+            />
+          </View>
+
+          {/* FORECAST DATE TABS */}
+
+          <SectionHeader title="Prakiraan 3 Hari" />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.dateTabs}
+          >
+            {days.map(([date]) => {
+              const active = date === activeDate;
+
+              const dayName = new Date(
+                `${date}T12:00:00`
+              ).toLocaleDateString('id-ID', {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
+              });
+
+              return (
+                <Pressable
+                  key={date}
+                  onPress={() => {
+                    setSelectedDate(date);
+                    setSelectedTime(null);
+                  }}
+                  style={[
+                    styles.dateTab,
+                    active && styles.dateTabActive,
+                  ]}
+                >
+                  <Text style={[
+                    styles.dateTabText,
+                    active && { color: '#FFFFFF' },
+                  ]}>
+                    {dayName}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* FORECAST HOURS */}
+
+          <Text style={styles.muted}>
+            Pilih jam untuk melihat detail prakiraan.
+            Waktu lokal {data?.time_zone || 'perairan'}.
+          </Text>
+
+          {dailyForecast.map(item => (
+            <ForecastRow
+              key={item.local_datetime}
+              item={item}
+              active={
+                item.local_datetime ===
+                activeForecast.local_datetime
+              }
+              timezone={data?.time_zone}
+              onPress={() =>
+                setSelectedTime(item.local_datetime)
+              }
+            />
+          ))}
+
+          {/* DATA INFORMATION */}
+
+          <View style={styles.infoCard}>
+            <Text style={styles.sectionTitle}>
+              Informasi Data BMKG
+            </Text>
+
+            <Text style={styles.muted}>
+              Produksi:{' '}
+              {formatMaritimeDate(data?.issued)}
+            </Text>
+
+            <Text style={styles.muted}>
+              Mulai berlaku:{' '}
+              {formatMaritimeDate(data?.valid_from)}
+            </Text>
+
+            <Text style={styles.muted}>
+              Berakhir:{' '}
+              {formatMaritimeDate(data?.valid_to)}
+            </Text>
+          </View>
+        </>
+      )}
+
+      {/* OFFICIAL WARNINGS */}
+
+      <SectionHeader title="Peringatan Maritim" />
+
+      
+<MenuItem
+  icon="warning-outline"
+  title="Peringatan Gelombang Tinggi"
+  subtitle="Wilayah dan kategori gelombang"
+  onPress={() => setWarningTab('wave')}
+/>
+
+<MenuItem
+  icon="water-outline"
+  title="Peringatan Banjir Rob"
+  subtitle="Wilayah pesisir berpotensi terdampak"
+  onPress={() => setWarningTab('rob')}
+/>
+
+      <MenuItem
+        icon="boat-outline"
+        title="Portal Maritim BMKG"
+        subtitle="Informasi maritim selengkapnya"
+        onPress={() =>
+          openURL('https://maritim.bmkg.go.id/')
+        }
+      />
+
+      <Text style={styles.source}>
+        Sumber: Badan Meteorologi, Klimatologi,
+        dan Geofisika (BMKG).
+        Prakiraan bukan jaminan keselamatan pelayaran.
+        Periksa peringatan resmi sebelum beraktivitas di laut.
+      </Text>
+        {warningTab !== null && (
+  <MaritimeWarningScreen
+    initialTab={warningTab}
+    onClose={() => setWarningTab(null)}
+  />
+)}
+      {/* REGION PICKER */}
+
+      {pickerVisible && (
+        <MaritimePicker
+          onClose={() => setPickerVisible(false)}
+          onSelect={selectRegion}
+          selectedCode={region.code}
+        />
+      )}
+    </>
+  );
+}
+
+// ==============================================
+// MARITIME HERO
+// ==============================================
+
+function MaritimeHero({
+  region,
+  forecast,
+  timezone,
+}) {
+  return (
+    <LinearGradient
+      colors={['#0054CC', '#00BCE6']}
+      start={{ x: 0, y: 1 }}
+      end={{ x: 1, y: 0 }}
+      style={styles.hero}
+    >
+      <Text style={styles.heroLabel}>
+        Prakiraan tinggi gelombang
+      </Text>
+
+      <Text style={styles.heroRegion}>
+        {region.name}
+      </Text>
+
+      <View style={styles.heroMain}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.waveHeight}>
+            {valueWithUnit(forecast.wave_height, ' m')}
+          </Text>
+
+          <View style={styles.waveBadge}>
+            <Text style={styles.waveBadgeText}>
+              {forecast.wave_cat || 'Kategori tidak tersedia'}
+            </Text>
+          </View>
+        </View>
+
+        <Feather
+          name="wind"
+          size={75}
+          color="#FFFFFF"
+        />
+      </View>
+
+      <View style={styles.heroBottom}>
+        <Ionicons
+          name="partly-sunny-outline"
+          size={21}
+          color="#FFFFFF"
+        />
+
+        <Text style={styles.heroCondition}>
+          {forecast.weather || 'â€”'}
+        </Text>
+      </View>
+
+      <Text style={styles.heroLabel}>
+        Prakiraan {forecast.local_datetime
+          .replace('T', ' ')
+          .slice(0, 16)} {timezone || ''}
+      </Text>
+    </LinearGradient>
+  );
+}
+
+// ==============================================
+// METRIC CARD
+// ==============================================
+
+function Metric({
+  icon,
+  label,
+  value,
+  feather,
+}) {
+  return (
+    <View style={styles.metricCard}>
+      <View style={styles.metricIcon}>
+        {feather ? (
+          <Feather
+            name={icon}
+            size={23}
+            color={COLORS.primary}
+          />
+        ) : (
+          <Ionicons
+            name={icon}
+            size={23}
+            color={COLORS.primary}
+          />
+        )}
+      </View>
+
+      <Text style={styles.metricValue}>
+        {value ?? 'â€”'}
+      </Text>
+
+      <Text style={styles.muted}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+// ==============================================
+// FORECAST ROW
+// ==============================================
+
+function ForecastRow({
+  item,
+  active,
+  timezone,
+  onPress,
+}) {
+  const color = getWaveColor(item.wave_cat);
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[
+        styles.forecastRow,
+        active && styles.forecastRowActive,
+      ]}
+    >
+      <View style={styles.timeBox}>
+        <Text style={styles.forecastTime}>
+          {item.local_datetime.slice(11, 16)}
+        </Text>
+
+        <Text style={styles.muted}>
+          {timezone || ''}
+        </Text>
+      </View>
+
+      <Ionicons
+        name={
+          /hujan|petir/i.test(item.weather || '')
+            ? 'rainy-outline'
+            : 'partly-sunny-outline'
+        }
+        size={26}
+        color={COLORS.primary}
+      />
+
+      <View style={{ flex: 1 }}>
+        <Text style={styles.forecastCondition}>
+          {item.weather || 'â€”'}
+        </Text>
+
+        <Text style={styles.muted}>
+          Angin {valueWithUnit(
+            item.wind_speed,
+            ' knot'
+          )}
+        </Text>
+      </View>
+
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={[
+          styles.forecastWave,
+          { color },
+        ]}>
+          {valueWithUnit(item.wave_height, ' m')}
+        </Text>
+
+        <Text style={{
+          color,
+          fontSize: 10,
+        }}>
+          {item.wave_cat || 'â€”'}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+// ==============================================
+// STATUS MESSAGE
+// ==============================================
+
+function Notice({ text, error = false }) {
+  return (
+    <View style={[
+      styles.notice,
+      error && styles.errorNotice,
+    ]}>
+      <Ionicons
+        name={
+          error
+            ? 'alert-circle-outline'
+            : 'information-circle-outline'
+        }
+        size={23}
+        color={
+          error ? '#B91C1C' : COLORS.primary
+        }
+      />
+
+      <Text style={[
+        styles.noticeText,
+        error && { color: '#B91C1C' },
+      ]}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+// ==============================================
+// MARITIME REGION PICKER
+// ==============================================
+
+function MaritimePicker({
+  onClose,
+  onSelect,
+  selectedCode,
+}) {
+  const [query, setQuery] = useState('');
+  const [refresh, setRefresh] = useState(0);
+
+  const state = useApi(
+    API.maritime,
+    refresh
+  );
+
+  const regions = useMemo(
+    () => getMaritimeRegions(state.data),
+    [state.data]
+  );
+
+  const filtered = searchMaritimeRegions(
+    regions,
+    query
+  );
+
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.modal}>
+        <View style={styles.modalHeader}>
+          <Pressable onPress={onClose}>
+            <Ionicons
+              name="arrow-back"
+              size={25}
+              color={COLORS.text}
+            />
+          </Pressable>
+
+          <Text style={styles.modalTitle}>
+            Pilih Perairan
+          </Text>
+
+          <Pressable onPress={() =>
+            setRefresh(value => value + 1)
+          }>
+            <Ionicons
+              name="refresh-outline"
+              size={24}
+              color={COLORS.primary}
+            />
+          </Pressable>
+        </View>
+
+        <View style={styles.searchBox}>
+          <Ionicons
+            name="search-outline"
+            size={23}
+            color={COLORS.muted}
+          />
+
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Cari nama perairan atau provinsi..."
+            placeholderTextColor={COLORS.muted}
+            style={styles.searchInput}
+          />
+
+          {!!query && (
+            <Pressable onPress={() => setQuery('')}>
+              <Ionicons
+                name="close-circle"
+                size={20}
+                color={COLORS.muted}
+              />
+            </Pressable>
+          )}
+        </View>
+
+        <Text style={styles.muted}>
+          {filtered.length} wilayah perairan
+        </Text>
+
+        {state.loading && (
+          <ActivityIndicator
+            size="large"
+            color={COLORS.primary}
+          />
+        )}
+
+        {!!state.error && (
+          <Notice
+            error
+            text={state.error}
+          />
+        )}
+
+        {!state.loading &&
+          !state.error &&
+          regions.length === 0 && (
+            <Notice
+              error
+              text="Daftar wilayah kosong atau format API tidak dikenali."
+            />
+          )}
+
+        <FlatList
+          data={filtered}
+          keyExtractor={item => item.code}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            paddingBottom: 20,
+            gap: 8,
+          }}
+          renderItem={({ item }) => (
+            <Pressable
+              style={[
+                styles.regionItem,
+                item.code === selectedCode &&
+                  styles.forecastRowActive,
+              ]}
+              onPress={() => onSelect(item)}
+            >
+              <View style={styles.regionIcon}>
+                <Ionicons
+                  name="boat-outline"
+                  size={23}
+                  color={COLORS.primary}
+                />
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={styles.regionName}>
+                  {item.name}
+                </Text>
+
+                <Text style={styles.muted}>
+                  {[item.province, item.code]
+                    .filter(Boolean)
+                    .join(' Â· ')}
+                </Text>
+              </View>
+
+              <Ionicons
+                name={
+                  item.code === selectedCode
+                    ? 'checkmark-circle'
+                    : 'chevron-forward'
+                }
+                size={21}
+                color={COLORS.primary}
+              />
+            </Pressable>
+          )}
+          ListEmptyComponent={
+            !state.loading &&
+            !state.error &&
+            regions.length > 0
+              ? (
+                <Text style={styles.source}>
+                  Wilayah perairan tidak ditemukan.
+                </Text>
+              )
+              : null
+          }
+        />
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+// ==============================================
+// STYLES
+// ==============================================
+
+const styles = StyleSheet.create({
+  regionSelector: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 15,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  regionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  regionName: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 13,
+    marginVertical: 3,
+  },
+
+  muted: {
+    fontSize: 11,
+    color: COLORS.muted,
+    lineHeight: 17,
+  },
+
+  updateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  refreshButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  hero: {
+    borderRadius: 17,
+    padding: 20,
+    gap: 9,
+    overflow: 'hidden',
+  },
+
+  heroLabel: {
+    color: '#DDF5FF',
+    fontSize: 11,
+  },
+
+  heroRegion: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+
+  heroMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 110,
+    gap: 10,
+  },
+
+  waveHeight: {
+    color: '#FFFFFF',
+    fontSize: 46,
+    fontWeight: '800',
+    letterSpacing: -1.5,
+  },
+
+  waveBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+
+  waveBadgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+
+  heroBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+
+  heroCondition: {
+    fontSize: 14,
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+
+  metrics: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+
+  metricCard: {
+    width: '48%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 15,
+    gap: 8,
+    minHeight: 115,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  metricIcon: {
+    width: 39,
+    height: 39,
+    borderRadius: 11,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  metricValue: {
+    color: COLORS.text,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+
+  dateTabs: {
+    gap: 8,
+    paddingVertical: 3,
+  },
+
+  dateTab: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  dateTabActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+
+  dateTabText: {
+    fontSize: 12,
+    color: COLORS.text,
+    fontWeight: '600',
+  },
+
+  forecastRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    padding: 14,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  forecastRowActive: {
+    backgroundColor: '#EAF4FF',
+    borderColor: COLORS.primary,
+  },
+
+  timeBox: {
+    width: 46,
+  },
+
+  forecastTime: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+
+  forecastCondition: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  forecastWave: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+
+  infoCard: {
+    backgroundColor: '#FFFFFF',
+    padding: 15,
+    borderRadius: 14,
+    gap: 8,
+  },
+
+  sectionTitle: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+
+  notice: {
+    backgroundColor: '#EAF4FF',
+    borderRadius: 12,
+    padding: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  errorNotice: {
+    backgroundColor: '#FEE2E2',
+  },
+
+  noticeText: {
+    flex: 1,
+    color: COLORS.primary,
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  modal: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    paddingHorizontal: 20,
+    gap: 15,
+  },
+
+  modalHeader: {
+    height: 62,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 13,
+    backgroundColor: '#EAF0F6',
+    gap: 10,
+  },
+
+  searchInput: {
+    flex: 1,
+    paddingVertical: 15,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+
+  regionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 13,
+    borderRadius: 13,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+
+  source: {
+    fontSize: 10,
+    lineHeight: 17,
+    textAlign: 'center',
+    color: COLORS.muted,
+    marginVertical: 10,
+  },
+});
+
+========== src/screens/MaritimeWarningScreen.js ==========
+
+import React, {
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+
+import {
+  View,
+  Text,
+  Modal,
+  ScrollView,
+  Pressable,
+  TextInput,
+  ActivityIndicator,
+  RefreshControl,
+  StyleSheet,
+} from 'react-native';
+
+import {
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+
+import { Ionicons } from '@expo/vector-icons';
+
+import { LinearGradient } from 'expo-linear-gradient';
+
+import { COLORS } from '../constants/colors';
+import useApi from '../hooks/useApi';
+
+import { openURL } from '../utils/links';
+
+import {
+  MARITIME_WARNINGS,
+  WARNING_LINKS,
+  WAVE_CATEGORIES,
+  parseWaveWarnings,
+  parseRobWarnings,
+  getWaveValidity,
+  groupRobAreas,
+  matchesSearch,
+  formatLocalDate,
+} from '../api/maritimeWarningApi';
+
+// ==============================================
+// MAIN SCREEN
+// ==============================================
+
+export default function MaritimeWarningScreen({
+  onClose,
+  initialTab = 'wave',
+}) {
+  const [tab, setTab] = useState(
+    initialTab === 'rob' ? 'rob' : 'wave'
+  );
+
+  const [query, setQuery] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [selectedDate, setSelectedDate] =
+    useState(null);
+
+  const [expanded, setExpanded] = useState(null);
+  const [now, setNow] = useState(Date.now());
+
+  const state = useApi(
+    MARITIME_WARNINGS[tab],
+    refresh
+  );
+
+  // Update warning validity.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 60000);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  // Parse official BMKG response.
+  const result = useMemo(() => {
+    if (
+      !state.data ||
+      state.offline ||
+      state.stale ||
+      state.error
+    ) {
+      return { data: null, error: '' };
+    }
+
+    try {
+      return {
+        data:
+          tab === 'wave'
+            ? parseWaveWarnings(state.data)
+            : parseRobWarnings(state.data),
+        error: '',
+      };
+
+    } catch (error) {
+      return {
+        data: null,
+        error: error.message,
+      };
+    }
+
+  }, [
+    state.data,
+    state.offline,
+    state.stale,
+    state.error,
+    tab,
+  ]);
+
+  const data = result.data;
+  const error = state.error || result.error;
+
+  function changeTab(value) {
+    setTab(value);
+    setQuery('');
+    setExpanded(null);
+    setSelectedDate(null);
+  }
+
+  function refreshData() {
+    setNow(Date.now());
+    setRefresh(value => value + 1);
+  }
+
+  // Wave region search.
+  const waveRegions = (
+    tab === 'wave' ? data?.regions || [] : []
+  ).filter(region => {
+    const names = region.categories
+      .flatMap(item =>
+        item.areas.map(area => area.name)
+      )
+      .join(' ');
+
+    return matchesSearch(
+      `${region.name} ${names}`,
+      query
+    );
+  });
+
+  // Coastal flood date selection.
+  const forecasts =
+    tab === 'rob'
+      ? data?.forecasts || []
+      : [];
+
+  const activeForecast =
+    forecasts.find(
+      item => item.date === selectedDate
+    ) || forecasts[0];
+
+  const robGroups = groupRobAreas(
+    activeForecast?.areas || []
+  ).filter(group =>
+    matchesSearch(
+      `${group.province} ${group.areas
+        .map(item =>
+          `${item.district} ${item.city}`
+        ).join(' ')}`,
+      query
+    )
+  );
+
+  function toggleExpanded(id) {
+    setExpanded(previous =>
+      previous === id ? null : id
+    );
+  }
+
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.container}>
+
+        {/* HEADER */}
+
+        <View style={styles.header}>
+          <Pressable
+            style={styles.headerButton}
+            onPress={onClose}
+          >
+            <Ionicons
+              name="arrow-back"
+              size={25}
+              color={COLORS.text}
+            />
+          </Pressable>
+
+          <Text style={styles.headerTitle}>
+            Peringatan Maritim
+          </Text>
+
+          <Pressable
+            style={styles.headerButton}
+            disabled={state.loading}
+            onPress={refreshData}
+          >
+            <Ionicons
+              name="refresh-outline"
+              size={24}
+              color={COLORS.primary}
+            />
+          </Pressable>
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={state.loading}
+              onRefresh={refreshData}
+              colors={[COLORS.primary]}
+            />
+          }
+        >
+
+          {/* BANNER */}
+
+          <LinearGradient
+            colors={['#0054CC', '#00BCE6']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.banner}
+          >
+            <Ionicons
+              name="boat-outline"
+              size={40}
+              color="#FFFFFF"
+            />
+
+            <Text style={styles.bannerTitle}>
+              Waspada Cuaca Laut
+            </Text>
+
+            <Text style={styles.bannerText}>
+              Peringatan gelombang tinggi dan
+              potensi banjir pesisir Indonesia.
+            </Text>
+
+            <Text style={styles.bannerText}>
+              Sumber resmi: BMKG
+            </Text>
+          </LinearGradient>
+
+          {/* TABS */}
+
+          <View style={styles.tabs}>
+            {[
+              ['wave', 'Gelombang Tinggi'],
+              ['rob', 'Banjir Rob'],
+            ].map(([id, label]) => {
+              const active = tab === id;
+
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => changeTab(id)}
+                  style={[
+                    styles.tab,
+                    active && styles.activeTab,
+                  ]}
+                >
+                  <Text style={[
+                    styles.tabText,
+                    active && { color: '#FFFFFF' },
+                  ]}>
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* SEARCH */}
+
+          <View style={styles.searchBox}>
+            <Ionicons
+              name="search-outline"
+              size={22}
+              color={COLORS.muted}
+            />
+
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              style={styles.input}
+              placeholder={
+                tab === 'wave'
+                  ? 'Cari wilayah perairan...'
+                  : 'Cari provinsi atau kecamatan...'
+              }
+              placeholderTextColor={COLORS.muted}
+            />
+
+            {!!query && (
+              <Pressable
+                onPress={() => setQuery('')}
+              >
+                <Ionicons
+                  name="close-circle"
+                  size={20}
+                  color={COLORS.muted}
+                />
+              </Pressable>
+            )}
+          </View>
+
+          {/* LOADING */}
+
+          {state.loading && !state.offline && (
+            <View style={styles.loading}>
+              <ActivityIndicator
+                color={COLORS.primary}
+              />
+
+              <Text style={styles.muted}>
+                Mengambil peringatan BMKG...
+              </Text>
+            </View>
+          )}
+
+          {/* ERROR / OFFLINE */}
+
+          {(!!error ||
+            state.offline ||
+            state.stale) && (
+            <View style={styles.errorBox}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={26}
+                color="#B91C1C"
+              />
+
+              <Text style={styles.errorText}>
+                Informasi terbaru tidak tersedia.
+              </Text>
+
+              <Text style={styles.errorText}>
+                {state.offline
+                  ? 'Perangkat tidak terhubung ke internet.'
+                  : error ||
+                    'Data belum berhasil diperbarui.'}
+              </Text>
+
+              <Text style={styles.errorText}>
+                Status peringatan belum diketahui.
+                Periksa sumber resmi BMKG.
+              </Text>
+
+              <Pressable onPress={refreshData}>
+                <Text style={styles.link}>
+                  Coba Lagi
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
+          {!!data && (
+            <Text style={styles.muted}>
+              Data diambil:{' '}
+              {state.updatedAt
+                ? new Date(state.updatedAt)
+                    .toLocaleString('id-ID')
+                : 'Tidak diketahui'}
+            </Text>
+          )}
+
+          {/* WAVE WARNING */}
+
+          {tab === 'wave' && !!data && (
+            <>
+              {!!data.title && (
+                <Text style={styles.sectionTitle}>
+                  {data.title}
+                </Text>
+              )}
+
+              {!!data.description && (
+                <Text style={styles.description}>
+                  {data.description}
+                </Text>
+              )}
+
+              <Text style={styles.sectionTitle}>
+                Kategori Gelombang
+              </Text>
+
+              <View style={styles.categoryGrid}>
+                {WAVE_CATEGORIES.map(item => (
+                  <View
+                    key={item.key}
+                    style={[
+                      styles.categoryCard,
+                      {
+                        backgroundColor:
+                          item.background,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="water-outline"
+                      size={26}
+                      color={item.color}
+                    />
+
+                    <Text style={[
+                      styles.categoryTitle,
+                      { color: item.color },
+                    ]}>
+                      {item.label}
+                    </Text>
+
+                    <Text style={{
+                      color: item.color,
+                      fontSize: 12,
+                    }}>
+                      {item.range}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              <Text style={styles.sectionTitle}>
+                Wilayah Perairan
+              </Text>
+
+              {waveRegions.map(region => (
+                <WaveCard
+                  key={region.id}
+                  region={region}
+                  now={now}
+                  expanded={expanded === region.id}
+                  onPress={() =>
+                    toggleExpanded(region.id)
+                  }
+                />
+              ))}
+
+              {waveRegions.length === 0 && (
+                <Text style={styles.emptyText}>
+                  Tidak ditemukan entri peringatan.
+                  Hal ini bukan jaminan kondisi laut aman.
+                </Text>
+              )}
+            </>
+          )}
+
+          {/* COASTAL FLOOD */}
+
+          {tab === 'rob' && !!data && (
+            <>
+              <View style={styles.infoBox}>
+                <Text style={styles.cardTitle}>
+                  Periode Peringatan
+                </Text>
+
+                <Text style={styles.description}>
+                  {formatLocalDate(data.validFrom)}
+                  {' sampai '}
+                  {formatLocalDate(data.validUntil)}
+                </Text>
+
+                <Text style={styles.muted}>
+                  Periksa tanggal yang berlaku sebelum
+                  menggunakan informasi ini.
+                </Text>
+              </View>
+
+              {!!data.condition && (
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>
+                    Kondisi Umum
+                  </Text>
+
+                  <Text style={styles.description}>
+                    {data.condition}
+                  </Text>
+                </View>
+              )}
+
+              <Text style={styles.sectionTitle}>
+                Tanggal Prakiraan
+              </Text>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.dateList}
+              >
+                {forecasts.map(item => {
+                  const active =
+                    item.date === activeForecast?.date;
+
+                  return (
+                    <Pressable
+                      key={item.date}
+                      onPress={() => {
+                        setSelectedDate(item.date);
+                        setExpanded(null);
+                      }}
+                      style={[
+                        styles.dateButton,
+                        active && styles.activeTab,
+                      ]}
+                    >
+                      <Text style={[
+                        styles.tabText,
+                        active && { color: '#FFFFFF' },
+                      ]}>
+                        {item.date}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={styles.sectionTitle}>
+                Wilayah Berpotensi Terdampak
+              </Text>
+
+              {robGroups.map(group => (
+                <RobCard
+                  key={group.province}
+                  group={group}
+                  expanded={
+                    expanded === group.province
+                  }
+                  onPress={() =>
+                    toggleExpanded(group.province)
+                  }
+                />
+              ))}
+
+              {robGroups.length === 0 && (
+                <Text style={styles.emptyText}>
+                  Tidak ditemukan wilayah pada
+                  hasil pencarian dan tanggal pilihan.
+                  Ini bukan jaminan bebas banjir rob.
+                </Text>
+              )}
+
+              {!!data.recommendation && (
+                <View style={styles.recommendation}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={28}
+                    color="#B7791F"
+                  />
+
+                  <Text style={styles.cardTitle}>
+                    Rekomendasi BMKG
+                  </Text>
+
+                  <Text style={styles.description}>
+                    {data.recommendation}
+                  </Text>
+                </View>
+              )}
+            </>
+          )}
+
+          {/* OFFICIAL SOURCE */}
+
+          <Pressable
+            style={styles.officialButton}
+            onPress={() =>
+              openURL(WARNING_LINKS[tab])
+            }
+          >
+            <Ionicons
+              name="open-outline"
+              color={COLORS.primary}
+              size={21}
+            />
+
+            <Text style={styles.link}>
+              Buka Informasi Resmi BMKG
+            </Text>
+          </Pressable>
+
+          <Text style={styles.footer}>
+            Sumber: Badan Meteorologi, Klimatologi,
+            dan Geofisika (BMKG).
+            CuacaKu bukan pengganti peringatan
+            resmi dan bukan alat navigasi pelayaran.
+          </Text>
+
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+// ==============================================
+// WAVE CARD
+// ==============================================
+
+function WaveCard({
+  region,
+  expanded,
+  now,
+  onPress,
+}) {
+  const validity = getWaveValidity(region, now);
+
+  return (
+    <View style={styles.card}>
+
+      <Pressable
+        style={styles.cardHeader}
+        onPress={onPress}
+        accessibilityState={{ expanded }}
+      >
+        <View style={styles.iconBox}>
+          <Ionicons
+            name="water-outline"
+            size={25}
+            color={COLORS.primary}
+          />
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.cardTitle}>
+            {region.name}
+          </Text>
+
+          <Text style={styles.muted}>
+            {validity}
+          </Text>
+        </View>
+
+        <Ionicons
+          name={
+            expanded
+              ? 'chevron-up'
+              : 'chevron-down'
+          }
+          color={COLORS.primary}
+          size={21}
+        />
+      </Pressable>
+
+      <View style={styles.badges}>
+        {region.categories
+          .filter(item => item.areas.length > 0)
+          .map(item => (
+            <View
+              key={item.key}
+              style={[
+                styles.badge,
+                { backgroundColor: item.background },
+              ]}
+            >
+              <Text style={{
+                color: item.color,
+                fontSize: 11,
+                fontWeight: '600',
+              }}>
+                {item.label} Â· {item.areas.length}
+              </Text>
+            </View>
+          ))}
+      </View>
+
+      {expanded && (
+        <>
+          <View style={styles.separator} />
+
+          <Text style={styles.cardTitle}>
+            Masa Berlaku
+          </Text>
+
+          <Text style={styles.description}>
+            {formatLocalDate(region.validFrom)}
+            {' â€“ '}
+            {formatLocalDate(region.validUntil)}
+            {' '}
+            {region.timezone}
+          </Text>
+
+          <Text style={styles.cardTitle}>
+            Kondisi Sinoptik
+          </Text>
+
+          <Text style={styles.description}>
+            {region.synoptic ||
+              'Informasi belum tersedia.'}
+          </Text>
+
+          {region.categories
+            .filter(item => item.areas.length > 0)
+            .map(item => (
+              <View
+                key={item.key}
+                style={[
+                  styles.areaGroup,
+                  { backgroundColor: item.background },
+                ]}
+              >
+                <Text style={[
+                  styles.categoryTitle,
+                  { color: item.color },
+                ]}>
+                  {item.label} Â· {item.range}
+                </Text>
+
+                {item.areas.map((area, index) => (
+                  <Text
+                    key={`${area.code}-${index}`}
+                    style={styles.areaText}
+                  >
+                    â€¢ {area.name}
+                  </Text>
+                ))}
+              </View>
+            ))}
+
+          {region.categories.every(
+            item => item.areas.length === 0
+          ) && (
+            <Text style={styles.muted}>
+              Tidak ada perairan tercantum dalam
+              kategori tersebut. Periksa sumber resmi.
+            </Text>
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
+// ==============================================
+// COASTAL FLOOD CARD
+// ==============================================
+
+function RobCard({
+  group,
+  expanded,
+  onPress,
+}) {
+  return (
+    <View style={styles.card}>
+
+      <Pressable
+        style={styles.cardHeader}
+        onPress={onPress}
+        accessibilityState={{ expanded }}
+      >
+        <View style={[
+          styles.iconBox,
+          { backgroundColor: '#FFF4DF' },
+        ]}>
+          <Ionicons
+            name="warning-outline"
+            size={25}
+            color="#D97706"
+          />
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.cardTitle}>
+            {group.province}
+          </Text>
+
+          <Text style={styles.muted}>
+            {group.areas.length} kecamatan tercantum
+          </Text>
+        </View>
+
+        <Ionicons
+          name={
+            expanded
+              ? 'chevron-up'
+              : 'chevron-down'
+          }
+          color={COLORS.primary}
+          size={21}
+        />
+      </Pressable>
+
+      {expanded && (
+        <>
+          <View style={styles.separator} />
+
+          {group.areas.map((item, index) => (
+            <View
+              key={`${item.code}-${index}`}
+              style={styles.areaRow}
+            >
+              <Ionicons
+                name="location-outline"
+                size={20}
+                color={COLORS.primary}
+              />
+
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>
+                  {item.district}
+                </Text>
+
+                <Text style={styles.muted}>
+                  {item.city}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </>
+      )}
+    </View>
+  );
+}
+
+// ==============================================
+// STYLES
+// ==============================================
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
+  header: {
+    height: 64,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  headerButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  headerTitle: {
+    color: COLORS.text,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+
+  content: {
+    padding: 20,
+    paddingTop: 10,
+    paddingBottom: 30,
+    gap: 14,
+  },
+
+  banner: {
+    borderRadius: 17,
+    padding: 22,
+    gap: 10,
+  },
+
+  bannerTitle: {
+    color: '#FFFFFF',
+    fontSize: 25,
+    fontWeight: '800',
+  },
+
+  bannerText: {
+    color: '#DDF5FF',
+    fontSize: 12,
+    lineHeight: 20,
+  },
+
+  tabs: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 13,
+    padding: 5,
+    gap: 5,
+  },
+
+  tab: {
+    flex: 1,
+    paddingVertical: 13,
+    alignItems: 'center',
+    borderRadius: 10,
+  },
+
+  activeTab: {
+    backgroundColor: COLORS.primary,
+  },
+
+  tabText: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EAF0F6',
+    borderRadius: 13,
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+
+  input: {
+    flex: 1,
+    paddingVertical: 14,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+
+  sectionTitle: {
+    color: COLORS.text,
+    fontSize: 15,
+    fontWeight: '700',
+    marginTop: 5,
+  },
+
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+
+  categoryCard: {
+    width: '48%',
+    padding: 16,
+    borderRadius: 13,
+    gap: 8,
+  },
+
+  categoryTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 15,
+    padding: 15,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
+
+  iconBox: {
+    width: 43,
+    height: 43,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  cardTitle: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+
+  muted: {
+    color: COLORS.muted,
+    fontSize: 11,
+    lineHeight: 18,
+  },
+
+  description: {
+    color: '#526174',
+    fontSize: 13,
+    lineHeight: 21,
+  },
+
+  badges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+
+  separator: {
+    height: 1,
+    backgroundColor: COLORS.border,
+  },
+
+  areaGroup: {
+    borderRadius: 12,
+    padding: 13,
+    gap: 8,
+  },
+
+  areaText: {
+    fontSize: 12,
+    lineHeight: 19,
+    color: COLORS.text,
+  },
+
+  areaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 11,
+    borderRadius: 10,
+    backgroundColor: '#F7F9FC',
+    gap: 10,
+  },
+
+  dateList: {
+    gap: 8,
+  },
+
+  dateButton: {
+    padding: 13,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
+  },
+
+  infoBox: {
+    padding: 15,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    gap: 8,
+  },
+
+  recommendation: {
+    padding: 16,
+    borderRadius: 13,
+    backgroundColor: '#FFF4DF',
+    gap: 10,
+  },
+
+  loading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+    gap: 10,
+  },
+
+  errorBox: {
+    padding: 15,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 13,
+    gap: 10,
+  },
+
+  errorText: {
+    color: '#B91C1C',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  emptyText: {
+    textAlign: 'center',
+    fontSize: 12,
+    lineHeight: 20,
+    padding: 15,
+    color: COLORS.muted,
+  },
+
+  officialButton: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 15,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    gap: 9,
+  },
+
+  link: {
+    color: COLORS.primary,
+    fontWeight: '700',
+    fontSize: 12,
+  },
+
+  footer: {
+    fontSize: 10,
+    color: COLORS.muted,
+    lineHeight: 17,
+    textAlign: 'center',
+  },
+});
+
+========== src/screens/WarningScreen.js ==========
+
+import React, {
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import {
+  filterWarnings,
+} from '../utils/warningFilter';
+import {
+  View,
+  Text,
+  Modal,
+  ScrollView,
+  TextInput,
+  Pressable,
+  RefreshControl,
+  ActivityIndicator,
+  StyleSheet,
+} from 'react-native';
+
+import {
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
+
+import { API } from '../api/config';
+import useApi from '../hooks/useApi';
+
+import { COLORS } from '../constants/colors';
+
+import { openURL } from '../utils/links';
+
+import {
+  parseWarningFeed,
+  parseWarningDetail,
+  getWarningStatus,
+  getSeverity,
+  formatAlertDate,
+} from '../api/warningApi';
+
+const OFFICIAL_URL =
+  'https://www.bmkg.go.id/';
+
+// ================================================
+// SAFE PARSER
+// ================================================
+
+function safeParse(xml, parser) {
+  if (!xml) {
+    return {
+      data: null,
+      error: '',
+    };
+  }
+
+  try {
+    return {
+      data: parser(xml),
+      error: '',
+    };
+
+  } catch (error) {
+    return {
+      data: null,
+      error: error.message,
+    };
+  }
+}
+
+// ================================================
+// MAIN SCREEN
+// ================================================
+
+export default function WarningScreen({
+  onClose,
+  selectedLocation,
+}) {
+  const [refresh, setRefresh] = useState(0);
+  const [query, setQuery] = useState('');
+  const province =
+  selectedLocation?.province || '';
+
+const [scope, setScope] = useState(
+  province ? 'local' : 'national'
+);
+  const [selected, setSelected] = useState(null);
+  const [now, setNow] = useState(Date.now());
+
+  const feedState = useApi(
+    API.alerts,
+    refresh,
+    'xml'
+  );
+
+  const detailState = useApi(
+    selected?.url || null,
+    refresh,
+    'xml'
+  );
+
+  // Update validity status every minute.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 60000);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  const feed = useMemo(
+    () => safeParse(
+      feedState.data,
+      parseWarningFeed
+    ),
+    [feedState.data]
+  );
+
+  const detail = useMemo(
+    () => safeParse(
+      detailState.data,
+      parseWarningDetail
+    ),
+    [detailState.data]
+  );
+
+  const items = feed.data?.items || [];
+
+  const filtered = filterWarnings(
+  items,
+  province,
+  scope,
+  query
+);
+
+  function refreshData() {
+    setNow(Date.now());
+    setRefresh(value => value + 1);
+  }
+
+  function goBack() {
+    if (selected) {
+      setSelected(null);
+    } else {
+      onClose();
+    }
+  }
+
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={goBack}
+    >
+      <SafeAreaView style={styles.container}>
+
+        {/* HEADER */}
+
+        <View style={styles.header}>
+          <Pressable
+            style={styles.headerButton}
+            onPress={goBack}
+          >
+            <Ionicons
+              name="arrow-back"
+              size={24}
+              color={COLORS.text}
+            />
+          </Pressable>
+
+          <Text style={styles.headerTitle}>
+            {selected
+              ? 'Detail Peringatan'
+              : 'Peringatan Dini'}
+          </Text>
+
+          <Pressable
+            style={styles.headerButton}
+            onPress={refreshData}
+          >
+            <Ionicons
+              name="refresh-outline"
+              size={24}
+              color={COLORS.primary}
+            />
+          </Pressable>
+        </View>
+
+        <ScrollView
+          key={selected?.id || 'list'}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={
+                selected
+                  ? detailState.loading
+                  : feedState.loading
+              }
+              onRefresh={refreshData}
+              colors={[COLORS.primary]}
+            />
+          }
+        >
+
+          {selected ? (
+            <WarningDetail
+              selected={selected}
+              state={detailState}
+              parsed={detail}
+              now={now}
+              onRetry={refreshData}
+            />
+          ) : (
+            <>
+              {/* BANNER */}
+
+              <LinearGradient
+                colors={['#0054CC', '#00BCE6']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.banner}
+              >
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  color="#FFFFFF"
+                  size={36}
+                />
+
+                <Text style={styles.bannerTitle}>
+                  Peringatan Cuaca
+                </Text>
+
+                <Text style={styles.bannerText}>
+                  Informasi potensi cuaca ekstrem
+                  di seluruh Indonesia.
+                </Text>
+
+                <Text style={styles.bannerSource}>
+                  Sumber resmi: BMKG
+                </Text>
+              </LinearGradient>
+            
+<View style={styles.locationInfo}>
+  <Ionicons
+    name="location-outline"
+    size={23}
+    color={COLORS.primary}
+  />
+
+  <View style={{ flex: 1 }}>
+    <Text style={styles.muted}>
+      Lokasi prakiraan pilihan
+    </Text>
+
+    <Text style={styles.cardTitle}>
+      {[
+        selectedLocation?.name,
+        selectedLocation?.city,
+        province,
+      ].filter(Boolean).join(', ')
+        || 'Belum ada lokasi'}
+    </Text>
+  </View>
+</View>
+
+<View style={styles.scopeTabs}>
+  {[
+    ['local', 'Provinsi Saya'],
+    ['national', 'Nasional'],
+  ].map(([id, label]) => {
+    const active = scope === id;
+
+    return (
+      <Pressable
+        key={id}
+        disabled={id === 'local' && !province}
+        onPress={() => {
+          setScope(id);
+          setQuery('');
+        }}
+        style={[
+          styles.scopeTab,
+          active && styles.scopeTabActive,
+          id === 'local' &&
+            !province && { opacity: 0.5 },
+        ]}
+      >
+        <Text style={[
+          styles.scopeTabText,
+          active && {
+            color: '#FFFFFF',
+          },
+        ]}>
+          {label}
+        </Text>
+      </Pressable>
+    );
+  })}
+</View>
+
+{scope === 'local' && (
+  <Text style={styles.muted}>
+    Filter berdasarkan nama provinsi pada RSS.
+    Periksa detail CAP untuk memastikan
+    wilayah terdampak.
+  </Text>
+)}
+
+              {/* SEARCH */}
+
+              <View style={styles.search}>
+                <Ionicons
+                  name="search-outline"
+                  size={22}
+                  color={COLORS.muted}
+                />
+
+                <TextInput
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Cari wilayah..."
+                  placeholderTextColor={COLORS.muted}
+                  style={styles.input}
+                />
+
+                {!!query && (
+                  <Pressable
+                    onPress={() => setQuery('')}
+                  >
+                    <Ionicons
+                      name="close-circle"
+                      color={COLORS.muted}
+                      size={20}
+                    />
+                  </Pressable>
+                )}
+              </View>
+
+              <Text style={styles.sectionTitle}>
+                Daftar Peringatan Nasional
+              </Text>
+
+              {/* API STATUS */}
+
+              <DataStatus
+                state={feedState}
+                parseError={feed.error}
+                onRetry={refreshData}
+              />
+
+              {!!feed.data && (
+                <>
+                  <Text style={styles.muted}>
+                    Pembaruan RSS:{' '}
+                    {formatAlertDate(
+                      feed.data.updatedAt
+                    )}
+                  </Text>
+
+                  <Text style={styles.muted}>
+                    {filtered.length} entri peringatan
+                  </Text>
+
+                  {!feedState.loading &&
+                    !feedState.error &&
+                    items.length === 0 && (
+                      <View style={styles.empty}>
+                        <Ionicons
+                          name="information-circle-outline"
+                          size={42}
+                          color={COLORS.primary}
+                        />
+
+                        <Text style={styles.cardTitle}>
+                          Tidak ada entri pada RSS
+                        </Text>
+
+                        <Text style={styles.centerText}>
+                          Hal ini bukan jaminan
+                          kondisi cuaca aman.
+                        </Text>
+                      </View>
+                    )}
+
+                  {items.length > 0 &&
+                    filtered.length === 0 && (
+                      <Text style={styles.centerText}>
+                        {scope === 'local'
+  ? 'Tidak ditemukan entri yang cocok dengan provinsi pilihan. Periksa daftar nasional dan sumber resmi BMKG.'
+  : 'Tidak ditemukan entri yang cocok dengan pencarian.'}
+                      </Text>
+                    )}
+
+                  {filtered.map(item => (
+                    <WarningCard
+                      key={item.id}
+                      item={item}
+                      onPress={() => {
+                        setNow(Date.now());
+                        setSelected(item);
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+
+              <Pressable
+                style={styles.officialButton}
+                onPress={() =>
+                  openURL(OFFICIAL_URL)
+                }
+              >
+                <Ionicons
+                  name="open-outline"
+                  size={19}
+                  color={COLORS.primary}
+                />
+
+                <Text style={styles.link}>
+                  Buka situs resmi BMKG
+                </Text>
+              </Pressable>
+            </>
+          )}
+
+          <Text style={styles.source}>
+            Informasi bersumber dari Badan Meteorologi,
+            Klimatologi, dan Geofisika (BMKG).
+            CuacaKu bukan pengganti kanal peringatan
+            darurat resmi.
+          </Text>
+
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+// ================================================
+// WARNING CARD
+// ================================================
+
+function WarningCard({ item, onPress }) {
+  return (
+    <Pressable
+      style={styles.card}
+      onPress={onPress}
+    >
+      <View style={styles.cardHeader}>
+        <View style={styles.warningIcon}>
+          <Ionicons
+            name="thunderstorm-outline"
+            color="#D97706"
+            size={27}
+          />
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.cardTitle}>
+            {item.title}
+          </Text>
+
+          <Text style={styles.muted}>
+            {formatAlertDate(item.publishedAt)}
+          </Text>
+        </View>
+
+        <Ionicons
+          name="chevron-forward"
+          color={COLORS.muted}
+          size={20}
+        />
+      </View>
+
+      {!!item.description && (
+        <Text
+          style={styles.description}
+          numberOfLines={3}
+        >
+          {item.description}
+        </Text>
+      )}
+
+      <View style={styles.separator} />
+
+      <Text style={styles.link}>
+        Lihat detail peringatan
+      </Text>
+    </Pressable>
+  );
+}
+
+// ================================================
+// API STATUS
+// ================================================
+
+function DataStatus({
+  state,
+  parseError,
+  onRetry,
+}) {
+  const error = state.error || parseError;
+
+  if (state.loading) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator
+          color={COLORS.primary}
+        />
+
+        <Text style={styles.muted}>
+          Memperbarui informasi BMKG...
+        </Text>
+      </View>
+    );
+  }
+
+  if (!error) return null;
+
+  return (
+    <View style={styles.errorBox}>
+      <Text style={styles.errorText}>
+        {error}
+      </Text>
+
+      {state.stale && (
+        <Text style={styles.errorText}>
+          Data terakhir ditampilkan.
+          Status terbaru belum diketahui.
+        </Text>
+      )}
+
+      <Pressable onPress={onRetry}>
+        <Text style={styles.link}>
+          Coba lagi
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+// ================================================
+// DETAIL SCREEN
+// ================================================
+
+function WarningDetail({
+  selected,
+  state,
+  parsed,
+  now,
+  onRetry,
+}) {
+  const alert = parsed.data;
+
+  return (
+    <>
+      <View style={styles.card}>
+        <View style={styles.warningIcon}>
+          <Ionicons
+            name="warning-outline"
+            size={29}
+            color="#D97706"
+          />
+        </View>
+
+        <Text style={styles.detailTitle}>
+          {selected.title}
+        </Text>
+
+        <Text style={styles.muted}>
+          Dipublikasikan:{' '}
+          {formatAlertDate(selected.publishedAt)}
+        </Text>
+
+        {!!selected.description && (
+          <Text style={styles.description}>
+            {selected.description}
+          </Text>
+        )}
+      </View>
+
+      {!selected.url && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>
+            Tautan detail CAP tidak tersedia
+            atau tidak dikenali.
+          </Text>
+        </View>
+      )}
+
+      <DataStatus
+        state={state}
+        parseError={parsed.error}
+        onRetry={onRetry}
+      />
+
+      {!!alert && alert.infos.length === 0 && (
+        <Text style={styles.muted}>
+          Detail kejadian tidak tersedia.
+          Status pesan: {alert.messageType || 'â€”'}.
+        </Text>
+      )}
+
+      {alert?.infos.map((info, index) => {
+        const severity = getSeverity(
+          info.severity
+        );
+
+        const validity = getWarningStatus(
+          alert,
+          info,
+          now
+        );
+
+        return (
+          <View key={index} style={styles.card}>
+
+            <Text style={styles.detailTitle}>
+              {info.event || 'Informasi cuaca'}
+            </Text>
+
+            <View
+              style={[
+                styles.severityBox,
+                {
+                  backgroundColor:
+                    severity.background,
+                },
+              ]}
+            >
+              <Ionicons
+                name="alert-circle-outline"
+                size={22}
+                color={severity.color}
+              />
+
+              <Text
+                style={{
+                  color: severity.color,
+                  fontWeight: '700',
+                  flex: 1,
+                }}
+              >
+                Tingkat keparahan: {severity.label}
+              </Text>
+            </View>
+
+            <InfoRow
+              icon="shield-outline"
+              label="Status masa berlaku"
+              value={validity}
+            />
+
+            <InfoRow
+              icon="time-outline"
+              label="Mulai berlaku"
+              value={formatAlertDate(
+                info.effective || alert.sent
+              )}
+            />
+
+            <InfoRow
+              icon="hourglass-outline"
+              label="Berakhir"
+              value={formatAlertDate(info.expires)}
+            />
+
+            <InfoRow
+              icon="alert-circle-outline"
+              label="Urgensi (CAP)"
+              value={info.urgency}
+            />
+
+            <InfoRow
+              icon="information-circle-outline"
+              label="Kepastian (CAP)"
+              value={info.certainty}
+            />
+
+            <InfoRow
+              icon="business-outline"
+              label="Penerbit"
+              value={info.sender}
+            />
+
+            <View style={styles.separator} />
+
+            <Text style={styles.sectionTitle}>
+              Wilayah Terdampak
+            </Text>
+
+            {info.areas.length > 0 ? (
+              info.areas.map((area, i) => (
+                <View
+                  key={i}
+                  style={styles.areaItem}
+                >
+                  <Ionicons
+                    name="location-outline"
+                    size={19}
+                    color={COLORS.primary}
+                  />
+
+                  <Text style={styles.areaText}>
+                    {area}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.muted}>
+                Detail wilayah tidak tersedia.
+              </Text>
+            )}
+
+            <Text style={styles.sectionTitle}>
+              Deskripsi Peringatan
+            </Text>
+
+            <Text style={styles.description}>
+              {info.description ||
+                'Deskripsi tidak tersedia.'}
+            </Text>
+
+            {!!info.instruction && (
+              <View style={styles.instruction}>
+                <Text style={styles.cardTitle}>
+                  Arahan BMKG
+                </Text>
+
+                <Text style={styles.description}>
+                  {info.instruction}
+                </Text>
+              </View>
+            )}
+
+          </View>
+        );
+      })}
+
+      <Pressable
+        style={styles.officialButton}
+        onPress={() =>
+          openURL(selected.url || OFFICIAL_URL)
+        }
+      >
+        <Ionicons
+          name="open-outline"
+          color={COLORS.primary}
+          size={20}
+        />
+
+        <Text style={styles.link}>
+          Buka sumber resmi
+        </Text>
+      </Pressable>
+    </>
+  );
+}
+
+// ================================================
+// DETAIL ROW
+// ================================================
+
+function InfoRow({ icon, label, value }) {
+  return (
+    <View style={styles.infoRow}>
+      <Ionicons
+        name={icon}
+        color={COLORS.primary}
+        size={23}
+      />
+
+      <View style={{ flex: 1 }}>
+        <Text style={styles.muted}>
+          {label}
+        </Text>
+
+        <Text style={styles.infoValue}>
+          {value || 'Tidak tersedia'}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+// ================================================
+// STYLES
+// ================================================
+
+const styles = StyleSheet.create({
+    locationInfo: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  backgroundColor: '#FFFFFF',
+  borderRadius: 13,
+  padding: 14,
+  gap: 12,
+  borderWidth: 1,
+  borderColor: COLORS.border,
+},
+
+scopeTabs: {
+  flexDirection: 'row',
+  backgroundColor: '#FFFFFF',
+  borderRadius: 13,
+  padding: 5,
+  gap: 5,
+  borderWidth: 1,
+  borderColor: COLORS.border,
+},
+
+scopeTab: {
+  flex: 1,
+  paddingVertical: 12,
+  borderRadius: 10,
+  alignItems: 'center',
+  justifyContent: 'center',
+},
+
+scopeTabActive: {
+  backgroundColor: COLORS.primary,
+},
+
+scopeTabText: {
+  color: COLORS.text,
+  fontSize: 12,
+  fontWeight: '600',
+},
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
+  header: {
+    height: 63,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  headerButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  headerTitle: {
+    color: COLORS.text,
+    fontWeight: '700',
+    fontSize: 18,
+  },
+
+  content: {
+    padding: 20,
+    paddingTop: 10,
+    paddingBottom: 30,
+    gap: 14,
+  },
+
+  banner: {
+    borderRadius: 17,
+    padding: 22,
+    gap: 10,
+  },
+
+  bannerTitle: {
+    color: '#FFFFFF',
+    fontSize: 25,
+    fontWeight: '800',
+  },
+
+  bannerText: {
+    color: '#EAF7FF',
+    fontSize: 13,
+    lineHeight: 20,
+  },
+
+  bannerSource: {
+    color: '#DDF5FF',
+    fontSize: 11,
+    marginTop: 6,
+  },
+
+  search: {
+    backgroundColor: '#EAF0F6',
+    borderRadius: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    gap: 10,
+  },
+
+  input: {
+    flex: 1,
+    color: COLORS.text,
+    paddingVertical: 15,
+    fontSize: 14,
+  },
+
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 5,
+  },
+
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 15,
+    padding: 16,
+    gap: 13,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  warningIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 13,
+    backgroundColor: '#FFF4DF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  cardTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.text,
+    lineHeight: 21,
+  },
+
+  detailTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: COLORS.text,
+    lineHeight: 27,
+  },
+
+  muted: {
+    fontSize: 11,
+    color: COLORS.muted,
+    lineHeight: 17,
+  },
+
+  description: {
+    fontSize: 13,
+    color: '#526174',
+    lineHeight: 21,
+  },
+
+  separator: {
+    height: 1,
+    backgroundColor: COLORS.border,
+  },
+
+  link: {
+    color: COLORS.primary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+
+  severityBox: {
+    borderRadius: 11,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+  },
+
+  infoValue: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
+    lineHeight: 20,
+  },
+
+  areaItem: {
+    flexDirection: 'row',
+    backgroundColor: '#EAF4FF',
+    borderRadius: 10,
+    padding: 11,
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+
+  areaText: {
+    flex: 1,
+    fontSize: 12,
+    color: COLORS.text,
+    lineHeight: 19,
+  },
+
+  instruction: {
+    backgroundColor: '#FFF4DF',
+    padding: 14,
+    borderRadius: 12,
+    gap: 8,
+  },
+
+  loading: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 15,
+    gap: 10,
+  },
+
+  errorBox: {
+    backgroundColor: '#FEE2E2',
+    borderRadius: 12,
+    padding: 14,
+    gap: 10,
+  },
+
+  errorText: {
+    color: '#B91C1C',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  empty: {
+    padding: 25,
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 15,
+    alignItems: 'center',
+  },
+
+  centerText: {
+    color: COLORS.muted,
+    textAlign: 'center',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  officialButton: {
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+
+  source: {
+    fontSize: 10,
+    textAlign: 'center',
+    color: COLORS.muted,
+    lineHeight: 16,
+  },
+});
+
+========== src/components/LocationPicker.js ==========
+
+import React, {
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+import {
+  View,
+  Text,
+  Modal,
+  TextInput,
+  Pressable,
+  FlatList,
+  ActivityIndicator,
+  StyleSheet,
+} from 'react-native';
+
+import {
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+
+import { Ionicons } from '@expo/vector-icons';
+
+import { COLORS } from '../constants/colors';
+
+import {
+  getProvinces,
+  getRegencies,
+  getDistricts,
+  getVillages,
+  searchRegions,
+} from '../api/regionApi';
+
+import {
+  getCurrentLocation,
+  resolveGPSRegion,
+} from '../services/locationService';
+
+// ==================================================
+// CONFIGURATION
+// ==================================================
+
+const LEVELS = [
+  'Provinsi',
+  'Kabupaten/Kota',
+  'Kecamatan',
+  'Desa/Kelurahan',
+];
+
+const SHORT_LEVELS = [
+  'Provinsi',
+  'Kota',
+  'Kecamatan',
+  'Kelurahan',
+];
+
+// ==================================================
+// COMPONENT
+// ==================================================
+
+export default function LocationPicker({
+  onClose,
+  onSelect,
+}) {
+  // Region state
+  const [selected, setSelected] = useState([]);
+  const [regions, setRegions] = useState([]);
+  const [query, setQuery] = useState('');
+
+  // API state
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  // GPS state
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [gpsAddress, setGpsAddress] = useState('');
+  const [gpsMessage, setGpsMessage] = useState('');
+  const [suggestion, setSuggestion] = useState(null);
+
+  const mounted = useRef(true);
+  const gpsLock = useRef(false);
+
+  const level = selected.length;
+
+  const parentCode =
+    selected[level - 1]?.code;
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // ================================================
+  // LOAD REGION DATA
+  // ================================================
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadRegions() {
+      setLoading(true);
+      setError('');
+      setRegions([]);
+
+      try {
+        let result = [];
+
+        switch (level) {
+          case 0:
+            result = await getProvinces();
+            break;
+
+          case 1:
+            result = await getRegencies(parentCode);
+            break;
+
+          case 2:
+            result = await getDistricts(parentCode);
+            break;
+
+          case 3:
+            result = await getVillages(parentCode);
+            break;
+        }
+
+        if (active) {
+          setRegions(result);
+        }
+
+      } catch (err) {
+        if (active) {
+          setError(
+            err.message ||
+            'Gagal memuat wilayah.'
+          );
+        }
+
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadRegions();
+
+    return () => {
+      active = false;
+    };
+
+  }, [level, parentCode, retry]);
+
+  // ================================================
+  // GPS HANDLER
+  // ================================================
+
+  async function detectLocation() {
+    if (gpsLock.current) return;
+
+    gpsLock.current = true;
+
+    setGpsBusy(true);
+    setGpsMessage('');
+    setGpsAddress('');
+    setSuggestion(null);
+
+    try {
+      const result = await getCurrentLocation();
+
+      if (!mounted.current) return;
+
+      const address = result.address;
+
+      const addressParts = [
+        address.district,
+        address.city,
+        address.subregion,
+        address.region,
+      ].filter(Boolean);
+
+      setGpsAddress(
+        [...new Set(addressParts)].join(', ')
+      );
+
+      const match = await resolveGPSRegion(address);
+
+      if (!mounted.current) return;
+
+      const path = match.path.slice(0, 3);
+
+      setRegions([]);
+      setLoading(true);
+      setError('');
+      setQuery('');
+      setSelected(path);
+
+      setSuggestion(
+        match.suggestedVillage || null
+      );
+
+      setRetry(value => value + 1);
+
+      if (match.warning) {
+        setGpsMessage(
+          match.warning +
+          ' Silakan lanjutkan pemilihan secara manual.'
+        );
+
+      } else if (match.suggestedVillage) {
+        setGpsMessage(
+          'Wilayah ditemukan. Konfirmasi kelurahan yang disarankan.'
+        );
+
+      } else {
+        setGpsMessage(
+          'GPS berhasil dibaca. Lengkapi wilayah yang belum terdeteksi.'
+        );
+      }
+
+    } catch (err) {
+      if (mounted.current) {
+        setGpsMessage(
+          err.message ||
+          'Lokasi GPS tidak dapat ditemukan.'
+        );
+      }
+
+    } finally {
+      gpsLock.current = false;
+
+      if (mounted.current) {
+        setGpsBusy(false);
+      }
+    }
+  }
+
+  // ================================================
+  // REGION SELECTION
+  // ================================================
+
+  function chooseRegion(region) {
+    if (loading || gpsBusy) return;
+
+    if (level === 3) {
+      if (
+        !/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/
+          .test(region.code)
+      ) {
+        setError('Kode wilayah tidak valid.');
+        return;
+      }
+
+      onSelect({
+        code: region.code,
+        name: region.name,
+        district: selected[2].name,
+        city: selected[1].name,
+        province: selected[0].name,
+      });
+
+      return;
+    }
+
+    setLoading(true);
+    setRegions([]);
+    setQuery('');
+    setSuggestion(null);
+
+    setSelected(previous => [
+      ...previous,
+      region,
+    ]);
+  }
+
+  function goBack() {
+    if (level === 0 || gpsBusy) {
+      onClose();
+      return;
+    }
+
+    setLoading(true);
+    setRegions([]);
+    setQuery('');
+    setSuggestion(null);
+
+    setSelected(previous =>
+      previous.slice(0, -1)
+    );
+  }
+
+  const filtered = searchRegions(
+    regions,
+    query
+  );
+
+  const sortedRegions = [...filtered].sort((a, b) => {
+    if (a.code === suggestion?.code) return -1;
+    if (b.code === suggestion?.code) return 1;
+
+    return a.name.localeCompare(b.name, 'id');
+  });
+
+  // ================================================
+  // REGION ITEM
+  // ================================================
+
+  function renderRegion({ item }) {
+    const recommended =
+      item.code === suggestion?.code;
+
+    return (
+      <Pressable
+        style={[
+          styles.regionItem,
+          recommended && styles.recommendedItem,
+        ]}
+        onPress={() => chooseRegion(item)}
+      >
+        <View style={styles.regionIcon}>
+          <Ionicons
+            name="location-outline"
+            color={COLORS.primary}
+            size={22}
+          />
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.regionName}>
+            {item.name}
+          </Text>
+
+          <Text style={styles.regionCode}>
+            {item.code}
+          </Text>
+
+          {recommended && (
+            <Text style={styles.recommendedText}>
+              Saran lokasi GPS
+            </Text>
+          )}
+        </View>
+
+        <Ionicons
+          name="chevron-forward"
+          size={18}
+          color={COLORS.muted}
+        />
+      </Pressable>
+    );
+  }
+
+  // ================================================
+  // MAIN UI
+  // ================================================
+
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={goBack}
+    >
+      <SafeAreaView style={styles.container}>
+
+        {/* HEADER */}
+
+        <View style={styles.header}>
+          <Pressable
+            onPress={goBack}
+            style={styles.headerButton}
+          >
+            <Ionicons
+              name="arrow-back"
+              size={24}
+              color={COLORS.text}
+            />
+          </Pressable>
+
+          <Text style={styles.title}>
+            Pilih Lokasi
+          </Text>
+
+          <Pressable
+            onPress={onClose}
+            style={styles.headerButton}
+          >
+            <Ionicons
+              name="close"
+              size={25}
+              color={COLORS.text}
+            />
+          </Pressable>
+        </View>
+
+        {/* GPS BUTTON */}
+
+        <Pressable
+          style={[
+            styles.gpsButton,
+            gpsBusy && { opacity: 0.7 },
+          ]}
+          onPress={detectLocation}
+          disabled={gpsBusy}
+        >
+          <View style={styles.gpsIcon}>
+            {gpsBusy ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Ionicons
+                name="locate-outline"
+                size={26}
+                color="#FFFFFF"
+              />
+            )}
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={styles.gpsTitle}>
+              {gpsBusy
+                ? 'Mendeteksi lokasi...'
+                : 'Gunakan Lokasi Saya'}
+            </Text>
+
+            <Text style={styles.gpsSubtitle}>
+              Deteksi lokasi menggunakan GPS
+            </Text>
+          </View>
+
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color="#FFFFFF"
+          />
+        </Pressable>
+
+        {/* GPS RESULT */}
+
+        {!!gpsMessage && (
+          <View style={styles.gpsResult}>
+            <Ionicons
+              name="information-circle-outline"
+              size={22}
+              color={COLORS.primary}
+            />
+
+            <View style={{ flex: 1, gap: 5 }}>
+              {!!gpsAddress && (
+                <Text style={styles.regionName}>
+                  {gpsAddress}
+                </Text>
+              )}
+
+              <Text style={styles.gpsResultText}>
+                {gpsMessage}
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* STEPS */}
+
+        <View style={styles.steps}>
+          {SHORT_LEVELS.map((label, index) => {
+            const active = index === level;
+            const completed = index < level;
+
+            return (
+              <View key={label} style={styles.step}>
+                <View
+                  style={[
+                    styles.stepCircle,
+                    (active || completed) &&
+                      styles.activeStep,
+                  ]}
+                >
+                  {completed ? (
+                    <Ionicons
+                      name="checkmark"
+                      size={18}
+                      color="#FFFFFF"
+                    />
+                  ) : (
+                    <Text
+                      style={[
+                        styles.stepNumber,
+                        active && {
+                          color: '#FFFFFF',
+                        },
+                      ]}
+                    >
+                      {index + 1}
+                    </Text>
+                  )}
+                </View>
+
+                <Text style={styles.stepLabel}>
+                  {label}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+
+        {/* SELECTED REGION */}
+
+        {selected.length > 0 && (
+          <View style={styles.selectedBox}>
+            <Ionicons
+              name="location"
+              color={COLORS.primary}
+              size={20}
+            />
+
+            <Text style={styles.selectedText}>
+              {selected.map(item => item.name).join(' / ')}
+            </Text>
+          </View>
+        )}
+
+        {/* SEARCH */}
+
+        <View style={styles.searchBox}>
+          <Ionicons
+            name="search-outline"
+            size={22}
+            color={COLORS.muted}
+          />
+
+          <TextInput
+            style={styles.input}
+            placeholder={
+              `Cari ${LEVELS[level].toLowerCase()}...`
+            }
+            placeholderTextColor={COLORS.muted}
+            value={query}
+            editable={!gpsBusy}
+            onChangeText={setQuery}
+            autoCorrect={false}
+          />
+
+          {!!query && (
+            <Pressable onPress={() => setQuery('')}>
+              <Ionicons
+                name="close-circle"
+                size={21}
+                color={COLORS.muted}
+              />
+            </Pressable>
+          )}
+        </View>
+
+        {/* LIST TITLE */}
+
+        <View style={styles.listHeader}>
+          <Text style={styles.listTitle}>
+            Daftar {LEVELS[level]}
+          </Text>
+
+          {!loading && !gpsBusy && !error && (
+            <Text style={styles.regionCode}>
+              {filtered.length} wilayah
+            </Text>
+          )}
+        </View>
+
+        {/* LOADING */}
+
+        {(loading || gpsBusy) && (
+          <View style={styles.center}>
+            <ActivityIndicator
+              size="large"
+              color={COLORS.primary}
+            />
+
+            <Text style={styles.muted}>
+              {gpsBusy
+                ? 'Mencocokkan lokasi GPS...'
+                : 'Memuat data wilayah...'}
+            </Text>
+          </View>
+        )}
+
+        {/* ERROR */}
+
+        {!loading && !gpsBusy && !!error && (
+          <View style={styles.center}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={40}
+              color="#D9534F"
+            />
+
+            <Text style={styles.error}>
+              {error}
+            </Text>
+
+            <Pressable
+              style={styles.retryButton}
+              onPress={() =>
+                setRetry(value => value + 1)
+              }
+            >
+              <Text style={styles.retryText}>
+                Coba Lagi
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* REGION LIST */}
+
+        {!loading && !gpsBusy && !error && (
+          <FlatList
+            data={sortedRegions}
+            keyExtractor={item => item.code}
+            renderItem={renderRegion}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingBottom: 25,
+            }}
+            ListEmptyComponent={
+              <View style={styles.center}>
+                <Text style={styles.muted}>
+                  Wilayah tidak ditemukan.
+                </Text>
+              </View>
+            }
+          />
+        )}
+
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+// ==================================================
+// STYLES
+// ==================================================
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    paddingHorizontal: 20,
+  },
+
+  header: {
+    height: 65,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  headerButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  title: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  gpsButton: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 16,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  gpsIcon: {
+    width: 45,
+    height: 45,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  gpsTitle: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+
+  gpsSubtitle: {
+    color: '#D5EEFF',
+    fontSize: 11,
+    marginTop: 5,
+  },
+
+  gpsResult: {
+    backgroundColor: '#EAF4FF',
+    borderRadius: 12,
+    padding: 13,
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+
+  gpsResultText: {
+    color: '#3976AD',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+
+  steps: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 20,
+  },
+
+  step: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 8,
+  },
+
+  stepCircle: {
+    width: 33,
+    height: 33,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E6EBF1',
+  },
+
+  activeStep: {
+    backgroundColor: COLORS.primary,
+  },
+
+  stepNumber: {
+    color: COLORS.muted,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+
+  stepLabel: {
+    fontSize: 10,
+    color: COLORS.muted,
+  },
+
+  selectedBox: {
+    backgroundColor: '#EAF4FF',
+    borderRadius: 12,
+    padding: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 14,
+  },
+
+  selectedText: {
+    flex: 1,
+    fontSize: 12,
+    color: COLORS.primary,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EAF0F6',
+    borderRadius: 13,
+    paddingHorizontal: 15,
+    gap: 10,
+  },
+
+  input: {
+    flex: 1,
+    paddingVertical: 15,
+    color: COLORS.text,
+    fontSize: 14,
+  },
+
+  listHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 20,
+    marginBottom: 12,
+  },
+
+  listTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  regionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    padding: 13,
+    marginBottom: 9,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+
+  recommendedItem: {
+    borderColor: COLORS.primary,
+    backgroundColor: '#F0F7FF',
+  },
+
+  recommendedText: {
+    color: COLORS.primary,
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 5,
+  },
+
+  regionIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  regionName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+
+  regionCode: {
+    fontSize: 11,
+    color: COLORS.muted,
+    marginTop: 5,
+  },
+
+  center: {
+    paddingVertical: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 13,
+  },
+
+  muted: {
+    color: COLORS.muted,
+    fontSize: 13,
+    textAlign: 'center',
+  },
+
+  error: {
+    color: '#B83939',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+
+  retryButton: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+
+  retryText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+});
+
+========== src/components/LocationPanel.js ==========
+
+import React, { useState } from 'react';
+
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  ActivityIndicator,
+} from 'react-native';
+
+import { Ionicons } from '@expo/vector-icons';
+import { COLORS } from '../constants/colors';
+
+export default function LocationPanel({
+  location,
+  selectedLocation,
+  favorites,
+  isFavorite,
+  ready,
+  storageError,
+  onOpenPicker,
+  onSelectFavorite,
+  onToggleFavorite,
+  onRemoveFavorite,
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <View style={styles.container}>
+
+      {/* CURRENT LOCATION */}
+
+      <View style={styles.locationRow}>
+        <Pressable
+          style={styles.locationButton}
+          onPress={onOpenPicker}
+          disabled={!ready}
+          accessibilityLabel="Ubah lokasi prakiraan"
+        >
+          <View style={styles.locationIcon}>
+            <Ionicons
+              name="location-outline"
+              color={COLORS.primary}
+              size={24}
+            />
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>
+              Lokasi prakiraan
+            </Text>
+
+            <Text
+              style={styles.locationName}
+              numberOfLines={2}
+            >
+              {location}
+            </Text>
+          </View>
+
+          <Ionicons
+            name="chevron-down"
+            size={19}
+            color={COLORS.primary}
+          />
+        </Pressable>
+
+        {/* FAVORITE BUTTON */}
+
+        <Pressable
+          disabled={!ready}
+          onPress={() => onToggleFavorite()}
+          style={[
+            styles.favoriteButton,
+            isFavorite && styles.favoriteActive,
+          ]}
+          accessibilityLabel={
+            isFavorite
+              ? 'Hapus lokasi dari favorit'
+              : 'Simpan lokasi ke favorit'
+          }
+        >
+          <Ionicons
+            name={
+              isFavorite
+                ? 'star'
+                : 'star-outline'
+            }
+            size={25}
+            color={
+              isFavorite
+                ? '#EBA326'
+                : COLORS.primary
+            }
+          />
+        </Pressable>
+      </View>
+
+      {/* STORAGE STATUS */}
+
+      {!ready && (
+        <View style={styles.loadingRow}>
+          <ActivityIndicator
+            size="small"
+            color={COLORS.primary}
+          />
+
+          <Text style={styles.label}>
+            Memuat lokasi tersimpan...
+          </Text>
+        </View>
+      )}
+
+      {!!storageError && (
+        <Text style={styles.error}>
+          {storageError}
+        </Text>
+      )}
+
+      {/* FAVORITE LIST HEADER */}
+
+      <Pressable
+        style={styles.favoriteHeader}
+        onPress={() =>
+          setExpanded(previous => !previous)
+        }
+      >
+        <Ionicons
+          name="bookmark-outline"
+          color={COLORS.primary}
+          size={18}
+        />
+
+        <Text style={styles.favoriteTitle}>
+          Lokasi favorit ({favorites.length})
+        </Text>
+
+        <Ionicons
+          name={
+            expanded
+              ? 'chevron-up'
+              : 'chevron-down'
+          }
+          color={COLORS.primary}
+          size={17}
+        />
+      </Pressable>
+
+      {/* FAVORITE LIST */}
+
+      {expanded && (
+        <View style={styles.list}>
+          {favorites.length === 0 && (
+            <View style={styles.empty}>
+              <Ionicons
+                name="bookmark-outline"
+                size={29}
+                color={COLORS.muted}
+              />
+
+              <Text style={styles.emptyText}>
+                Belum ada lokasi favorit.
+              </Text>
+
+              <Text style={styles.label}>
+                Tekan ikon bintang untuk menyimpan lokasi.
+              </Text>
+            </View>
+          )}
+
+          {favorites.map(item => {
+            const active =
+              item.code === selectedLocation.code;
+
+            return (
+              <View
+                key={item.code}
+                style={[
+                  styles.favoriteItem,
+                  active && styles.activeItem,
+                ]}
+              >
+                <Pressable
+                  style={styles.favoriteContent}
+                  onPress={() =>
+                    onSelectFavorite(item)
+                  }
+                >
+                  <Ionicons
+                    name="location-outline"
+                    size={22}
+                    color={COLORS.primary}
+                  />
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.locationName}>
+                      {item.name}
+                    </Text>
+
+                    <Text style={styles.label}>
+                      {[item.city, item.province]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </Text>
+                  </View>
+
+                  {active && (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color={COLORS.primary}
+                    />
+                  )}
+                </Pressable>
+
+                <Pressable
+                  style={styles.deleteButton}
+                  onPress={() =>
+                    onRemoveFavorite(item.code)
+                  }
+                  accessibilityLabel={
+                    `Hapus favorit ${item.name}`
+                  }
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={19}
+                    color={COLORS.muted}
+                  />
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  locationButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  locationIcon: {
+    width: 43,
+    height: 43,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  label: {
+    fontSize: 10,
+    color: COLORS.muted,
+    lineHeight: 16,
+  },
+
+  locationName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 3,
+  },
+
+  favoriteButton: {
+    width: 43,
+    height: 43,
+    backgroundColor: '#F0F6FF',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  favoriteActive: {
+    backgroundColor: '#FFF5DD',
+  },
+
+  favoriteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 12,
+    gap: 8,
+  },
+
+  favoriteTitle: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+
+  list: {
+    gap: 8,
+  },
+
+  favoriteItem: {
+    backgroundColor: '#F7F9FC',
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    gap: 6,
+  },
+
+  activeItem: {
+    backgroundColor: '#EAF4FF',
+  },
+
+  favoriteContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  deleteButton: {
+    padding: 8,
+  },
+
+  empty: {
+    alignItems: 'center',
+    paddingVertical: 17,
+    gap: 8,
+  },
+
+  emptyText: {
+    fontSize: 12,
+    color: COLORS.text,
+  },
+
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+
+  error: {
+    fontSize: 11,
+    color: '#B83939',
+    backgroundColor: '#FFF0F0',
+    padding: 10,
+    borderRadius: 8,
+  },
+});
+
+========== src/screens/NotificationScreen.js ==========
+
+import React, {
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+import {
+  View,
+  Text,
+  Modal,
+  ScrollView,
+  Pressable,
+  Switch,
+  ActivityIndicator,
+  StyleSheet,
+  Alert,
+  Linking,
+  AppState,
+} from 'react-native';
+
+import {
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+
+import { Ionicons } from '@expo/vector-icons';
+
+import { LinearGradient } from 'expo-linear-gradient';
+
+import { COLORS } from '../constants/colors';
+
+import {
+  scheduleWeatherReminder,
+  cancelWeatherReminder,
+  getReminderStatus,
+  sendTestNotification,
+} from '../services/notificationService';
+
+const TIMES = [6, 7, 8, 12, 18, 20];
+
+export default function NotificationScreen({
+  onClose,
+}) {
+  const [enabled, setEnabled] = useState(false);
+
+  const [hour, setHour] = useState(7);
+
+  const [granted, setGranted] = useState(false);
+
+  const [channelEnabled, setChannelEnabled] =
+    useState(true);
+
+  const [loading, setLoading] = useState(true);
+
+  const [busy, setBusy] = useState(false);
+
+  const [error, setError] = useState('');
+
+  const lock = useRef(false);
+  const mounted = useRef(true);
+
+  // ============================================
+  // LOAD STATUS
+  // ============================================
+
+  async function loadStatus() {
+    try {
+      const status = await getReminderStatus();
+
+      if (!mounted.current) return;
+
+      setEnabled(status.enabled);
+      setGranted(status.granted);
+      setChannelEnabled(status.channelEnabled);
+      setHour(status.hour);
+
+    } catch (err) {
+      if (mounted.current) {
+        setError(
+          err.message ||
+          'Gagal membaca pengaturan notifikasi.'
+        );
+      }
+
+    } finally {
+      if (mounted.current) {
+        setLoading(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    mounted.current = true;
+
+    loadStatus();
+
+    const subscription =
+      AppState.addEventListener('change', state => {
+        if (
+          state === 'active' &&
+          !lock.current
+        ) {
+          loadStatus();
+        }
+      });
+
+    return () => {
+      mounted.current = false;
+      subscription.remove();
+    };
+  }, []);
+
+  // ============================================
+  // ACTION HANDLER
+  // ============================================
+
+  async function runAction(action) {
+    if (lock.current) return;
+
+    lock.current = true;
+
+    setBusy(true);
+    setError('');
+
+    try {
+      await action();
+
+    } catch (err) {
+      if (mounted.current) {
+        setError(
+          err.message ||
+          'Operasi notifikasi gagal.'
+        );
+      }
+
+    } finally {
+      await loadStatus();
+
+      lock.current = false;
+
+      if (mounted.current) {
+        setBusy(false);
+      }
+    }
+  }
+
+  function toggleReminder(value) {
+    runAction(async () => {
+      if (value) {
+        await scheduleWeatherReminder(hour, 0);
+      } else {
+        await cancelWeatherReminder();
+      }
+    });
+  }
+
+  function chooseTime(value) {
+    runAction(async () => {
+      await scheduleWeatherReminder(value, 0);
+    });
+  }
+
+  function testNotification() {
+    runAction(async () => {
+      await sendTestNotification();
+
+      if (mounted.current) {
+        Alert.alert(
+          'Notifikasi dijadwalkan',
+          'Notifikasi percobaan dijadwalkan sekitar 5 detik lagi.'
+        );
+      }
+    });
+  }
+
+  const disabled = loading || busy;
+
+  // ============================================
+  // MAIN UI
+  // ============================================
+
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.container}>
+
+        <View style={styles.header}>
+          <Pressable
+            style={styles.headerButton}
+            onPress={onClose}
+          >
+            <Ionicons
+              name="arrow-back"
+              color={COLORS.text}
+              size={25}
+            />
+          </Pressable>
+
+          <Text style={styles.headerTitle}>
+            Notifikasi
+          </Text>
+
+          <Ionicons
+            name="notifications-outline"
+            size={24}
+            color={COLORS.primary}
+          />
+        </View>
+
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.content}
+        >
+
+          {/* BANNER */}
+
+          <LinearGradient
+            colors={['#0054CC', '#00BCE6']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.banner}
+          >
+            <Ionicons
+              name="notifications"
+              size={42}
+              color="#FFFFFF"
+            />
+
+            <Text style={styles.bannerTitle}>
+              Tetap Terinformasi
+            </Text>
+
+            <Text style={styles.bannerText}>
+              Atur pengingat untuk memeriksa
+              informasi cuaca terbaru dari BMKG.
+            </Text>
+          </LinearGradient>
+
+          {/* STATUS */}
+
+          <View style={styles.statusCard}>
+            <Ionicons
+              name={
+                granted && channelEnabled
+                  ? 'checkmark-circle-outline'
+                  : 'information-circle-outline'
+              }
+              size={24}
+              color={COLORS.primary}
+            />
+
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>
+                Izin Notifikasi
+              </Text>
+
+              <Text style={styles.subtitle}>
+                {loading
+                  ? 'Memeriksa izin...'
+                  : granted && channelEnabled
+                    ? 'Diizinkan'
+                    : 'Belum diizinkan atau channel dinonaktifkan'}
+              </Text>
+            </View>
+
+            {!loading &&
+              (!granted || !channelEnabled) && (
+                <Pressable
+                  onPress={() =>
+                    Linking.openSettings()
+                      .catch(() =>
+                        setError(
+                          'Pengaturan perangkat tidak dapat dibuka.'
+                        )
+                      )
+                  }
+                >
+                  <Text style={styles.link}>
+                    Pengaturan
+                  </Text>
+                </Pressable>
+              )}
+          </View>
+
+          {/* DAILY REMINDER */}
+
+          <Text style={styles.sectionTitle}>
+            Pengingat Harian
+          </Text>
+
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <View style={styles.iconBox}>
+                <Ionicons
+                  name="partly-sunny-outline"
+                  size={25}
+                  color={COLORS.primary}
+                />
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>
+                  Pengingat Cuaca
+                </Text>
+
+                <Text style={styles.subtitle}>
+                  Periksa prakiraan cuaca setiap hari.
+                </Text>
+              </View>
+
+              <Switch
+                value={enabled}
+                disabled={disabled}
+                onValueChange={toggleReminder}
+                trackColor={{
+                  false: '#DCE3EB',
+                  true: '#84BFFF',
+                }}
+                thumbColor={
+                  enabled
+                    ? COLORS.primary
+                    : '#FFFFFF'
+                }
+              />
+            </View>
+
+            <View style={styles.separator} />
+
+            <View style={styles.row}>
+              <Ionicons
+                name="time-outline"
+                size={22}
+                color={COLORS.primary}
+              />
+
+              <Text style={[styles.title, { flex: 1 }]}>
+                Waktu Pengingat
+              </Text>
+
+              <Text style={styles.time}>
+                {String(hour).padStart(2, '0')}:00
+              </Text>
+            </View>
+
+            <View style={styles.timeOptions}>
+              {TIMES.map(item => (
+                <Pressable
+                  key={item}
+                  disabled={
+                    disabled || !enabled
+                  }
+                  onPress={() => chooseTime(item)}
+                  style={[
+                    styles.timeButton,
+                    item === hour &&
+                      styles.timeButtonActive,
+                    !enabled && { opacity: 0.5 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.timeText,
+                      item === hour && {
+                        color: '#FFFFFF',
+                      },
+                    ]}
+                  >
+                    {String(item)
+                      .padStart(2, '0')}:00
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Text style={styles.subtitle}>
+              Jadwal mengikuti zona waktu perangkat.
+            </Text>
+          </View>
+
+          {/* FUTURE PUSH FEATURES */}
+
+          <Text style={styles.sectionTitle}>
+            Peringatan Otomatis
+          </Text>
+
+          <View style={styles.card}>
+            <LockedItem
+              icon="pulse-outline"
+              title="Gempa Bumi"
+            />
+
+            <View style={styles.separator} />
+
+            <LockedItem
+              icon="thunderstorm-outline"
+              title="Cuaca Ekstrem"
+            />
+
+            <View style={styles.separator} />
+
+            <LockedItem
+              icon="water-outline"
+              title="Peringatan Maritim"
+            />
+          </View>
+
+          <View style={styles.infoBox}>
+            <Ionicons
+              name="information-circle-outline"
+              size={23}
+              color={COLORS.primary}
+            />
+
+            <Text style={styles.infoText}>
+              Peringatan otomatis membutuhkan
+              layanan push notification dan backend.
+              Fitur tersebut belum diaktifkan.
+            </Text>
+          </View>
+
+          {/* ERROR */}
+
+          {!!error && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>
+                {error}
+              </Text>
+            </View>
+          )}
+
+          {/* TEST */}
+
+          <Pressable
+            disabled={disabled}
+            onPress={testNotification}
+            style={[
+              styles.testButton,
+              disabled && { opacity: 0.6 },
+            ]}
+          >
+            {disabled ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Ionicons
+                name="notifications-outline"
+                size={22}
+                color="#FFFFFF"
+              />
+            )}
+
+            <Text style={styles.testText}>
+              Kirim Notifikasi Percobaan
+            </Text>
+          </Pressable>
+
+          <Text style={styles.footer}>
+            CuacaKu bukan pengganti sistem
+            peringatan darurat resmi BMKG.
+          </Text>
+
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+// ==============================================
+// LOCKED FEATURE
+// ==============================================
+
+function LockedItem({ icon, title }) {
+  return (
+    <View style={styles.row}>
+      <View
+        style={[
+          styles.iconBox,
+          { backgroundColor: '#F0F2F5' },
+        ]}
+      >
+        <Ionicons
+          name={icon}
+          size={24}
+          color={COLORS.muted}
+        />
+      </View>
+
+      <View style={{ flex: 1 }}>
+        <Text style={styles.title}>
+          {title}
+        </Text>
+
+        <Text style={styles.subtitle}>
+          Memerlukan layanan push
+        </Text>
+      </View>
+
+      <Ionicons
+        name="lock-closed-outline"
+        size={19}
+        color={COLORS.muted}
+      />
+    </View>
+  );
+}
+
+// ==============================================
+// STYLES
+// ==============================================
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
+  header: {
+    height: 65,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+  },
+
+  headerButton: {
+    width: 35,
+    alignItems: 'center',
+  },
+
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  content: {
+    padding: 20,
+    paddingTop: 10,
+    paddingBottom: 30,
+    gap: 15,
+  },
+
+  banner: {
+    borderRadius: 17,
+    padding: 23,
+    gap: 12,
+  },
+
+  bannerTitle: {
+    fontSize: 25,
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+
+  bannerText: {
+    fontSize: 13,
+    color: '#DDF5FF',
+    lineHeight: 21,
+  },
+
+  sectionTitle: {
+    color: COLORS.text,
+    fontSize: 15,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 15,
+    padding: 16,
+    gap: 15,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  statusCard: {
+    backgroundColor: '#EAF4FF',
+    borderRadius: 13,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  iconBox: {
+    width: 43,
+    height: 43,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  title: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  subtitle: {
+    fontSize: 11,
+    lineHeight: 17,
+    color: COLORS.muted,
+    marginTop: 4,
+  },
+
+  link: {
+    color: COLORS.primary,
+    fontWeight: '600',
+    fontSize: 11,
+  },
+
+  separator: {
+    height: 1,
+    backgroundColor: COLORS.border,
+  },
+
+  time: {
+    fontSize: 19,
+    color: COLORS.primary,
+    fontWeight: '800',
+  },
+
+  timeOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 9,
+  },
+
+  timeButton: {
+    width: '30%',
+    backgroundColor: '#F0F5FA',
+    borderRadius: 10,
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+
+  timeButtonActive: {
+    backgroundColor: COLORS.primary,
+  },
+
+  timeText: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+
+  infoBox: {
+    backgroundColor: '#EAF4FF',
+    borderRadius: 12,
+    padding: 13,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+  },
+
+  infoText: {
+    flex: 1,
+    color: '#3976AD',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  errorBox: {
+    backgroundColor: '#FFF0F0',
+    borderRadius: 12,
+    padding: 13,
+  },
+
+  errorText: {
+    color: '#B83939',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  testButton: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 13,
+    padding: 16,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  testText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  footer: {
+    color: COLORS.muted,
+    fontSize: 10,
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+});
+
+========== src/components/EarthquakeReport.js ==========
+
+import React, {
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+import {
+  View,
+  Text,
+  Modal,
+  TextInput,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  Alert,
+  Share,
+  StyleSheet,
+} from 'react-native';
+
+import {
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+
+import { COLORS } from '../constants/colors';
+import { openURL } from '../utils/links';
+
+import {
+  INTENSITIES,
+  getReports,
+  saveReport,
+  deleteReport,
+  formatReport,
+} from '../services/earthquakeReportService';
+
+const DESCRIPTIONS = [
+  'Getaran kecil',
+  'Getaran terasa jelas',
+  'Benda di sekitar bergoyang',
+  'Guncangan menyulitkan aktivitas',
+  'Guncangan sangat mengganggu',
+];
+
+const OFFICIAL_REPORT_URL =
+  'https://play.google.com/store/apps/details?id=id.bmkg.lencanabmkg';
+
+export default function EarthquakeReport({
+  earthquake,
+  onClose,
+}) {
+  const [page, setPage] = useState('form');
+
+  const [location, setLocation] = useState('');
+  const [intensity, setIntensity] = useState('');
+  const [description, setDescription] = useState('');
+
+  const [reports, setReports] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const lock = useRef(false);
+
+  const validEvent = Boolean(
+    earthquake?.Wilayah &&
+    earthquake?.Magnitude
+  );
+
+  // LOAD HISTORY
+
+  useEffect(() => {
+    if (page !== 'history') return;
+
+    let active = true;
+
+    setLoading(true);
+    setError('');
+
+    getReports()
+      .then(result => {
+        if (active) setReports(result);
+      })
+      .catch(err => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [page]);
+
+  // SAVE REPORT
+
+  async function handleSave() {
+    if (lock.current) return;
+
+    lock.current = true;
+    setSaving(true);
+    setError('');
+
+    try {
+      await saveReport({
+        earthquake,
+        location,
+        intensity,
+        description,
+      });
+
+      setLocation('');
+      setIntensity('');
+      setDescription('');
+      setPage('history');
+
+      Alert.alert(
+        'Laporan tersimpan',
+        'Laporan berhasil disimpan di perangkat. Belum dikirim ke BMKG.'
+      );
+
+    } catch (err) {
+      setError(
+        err.message || 'Gagal menyimpan laporan.'
+      );
+
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+
+  // SHARE REPORT
+
+  function handleShare(report) {
+    Share.share({
+      message: formatReport(report),
+    }).catch(() => {
+      setError('Laporan gagal dibagikan.');
+    });
+  }
+
+  // DELETE REPORT
+
+  function handleDelete(report) {
+    Alert.alert(
+      'Hapus laporan?',
+      'Laporan ini akan dihapus dari perangkat.',
+      [
+        {
+          text: 'Batal',
+          style: 'cancel',
+        },
+        {
+          text: 'Hapus',
+          style: 'destructive',
+
+          onPress: async () => {
+            try {
+              const updated = await deleteReport(
+                report.id
+              );
+
+              setReports(updated);
+
+            } catch (err) {
+              setError(
+                err.message || 'Gagal menghapus laporan.'
+              );
+            }
+          },
+        },
+      ]
+    );
+  }
+
+  function changePage(next) {
+    if (lock.current) return;
+    setError('');
+    setPage(next);
+  }
+
+  function goBack() {
+    if (lock.current) return;
+
+    if (page === 'history') {
+      changePage('form');
+    } else {
+      onClose();
+    }
+  }
+
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      onRequestClose={goBack}
+    >
+      <SafeAreaView style={styles.container}>
+
+        {/* HEADER */}
+
+        <View style={styles.header}>
+          <Pressable
+            onPress={goBack}
+            style={styles.headerButton}
+            disabled={saving}
+          >
+            <Ionicons
+              name="arrow-back"
+              size={24}
+              color={COLORS.text}
+            />
+          </Pressable>
+
+          <Text style={styles.headerTitle}>
+            Lapor Gempa
+          </Text>
+
+          <Pressable
+            style={styles.headerButton}
+            disabled={saving}
+            onPress={() =>
+              changePage(
+                page === 'form' ? 'history' : 'form'
+              )
+            }
+          >
+            <Ionicons
+              name={
+                page === 'form'
+                  ? 'time-outline'
+                  : 'create-outline'
+              }
+              color={COLORS.primary}
+              size={24}
+            />
+          </Pressable>
+        </View>
+
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.content}
+        >
+
+          {/* NAVIGATION TABS */}
+
+          <View style={styles.tabs}>
+            {[
+              ['form', 'Buat Laporan'],
+              ['history', 'Riwayat'],
+            ].map(([id, label]) => (
+              <Pressable
+                key={id}
+                disabled={saving}
+                onPress={() => changePage(id)}
+                style={[
+                  styles.tab,
+                  page === id && styles.activeTab,
+                ]}
+              >
+                <Text style={[
+                  styles.tabText,
+                  page === id && {
+                    color: '#FFFFFF',
+                  },
+                ]}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {page === 'form' ? (
+            <>
+              {/* BANNER */}
+
+              <LinearGradient
+                colors={['#0054CC', '#00BCE6']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.banner}
+              >
+                <Ionicons
+                  name="pulse-outline"
+                  size={38}
+                  color="#FFFFFF"
+                />
+
+                <Text style={styles.bannerTitle}>
+                  Saya Merasakan Gempa
+                </Text>
+
+                <Text style={styles.bannerText}>
+                  Catat pengalaman guncangan
+                  di lokasi Anda.
+                </Text>
+
+                <View style={styles.separator} />
+
+                <Text style={styles.magnitude}>
+                  M {earthquake?.Magnitude || 'â€”'}
+                </Text>
+
+                <Text style={styles.bannerText}>
+                  {earthquake?.Wilayah ||
+                    'Data gempa belum tersedia'}
+                </Text>
+
+                <Text style={styles.bannerText}>
+                  {earthquake?.Tanggal || ''}
+                  {' '}
+                  {earthquake?.Jam || ''}
+                </Text>
+
+                <Text style={styles.bannerText}>
+                  Kejadian pilihan Â· Sumber BMKG
+                </Text>
+              </LinearGradient>
+
+              {/* SAFETY INFORMATION */}
+
+              <View style={styles.notice}>
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={25}
+                  color="#B7791F"
+                />
+
+                <Text style={styles.noticeText}>
+                  Utamakan keselamatan. Isi laporan
+                  setelah berada dalam kondisi aman.
+                  Pastikan kejadian gempa di atas
+                  sesuai dengan yang Anda rasakan.
+                </Text>
+              </View>
+
+              {/* LOCATION */}
+
+              <Text style={styles.sectionTitle}>
+                Lokasi Saat Gempa
+              </Text>
+
+              <View style={styles.inputBox}>
+                <Ionicons
+                  name="location-outline"
+                  color={COLORS.primary}
+                  size={23}
+                />
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="Kecamatan, kabupaten/kota"
+                  placeholderTextColor={COLORS.muted}
+                  value={location}
+                  onChangeText={setLocation}
+                  editable={!saving}
+                  maxLength={150}
+                />
+              </View>
+
+              <Text style={styles.muted}>
+                Tidak perlu memasukkan alamat rumah
+                atau koordinat GPS yang tepat.
+              </Text>
+
+              {/* INTENSITY */}
+
+              <Text style={styles.sectionTitle}>
+                Tingkat Guncangan
+              </Text>
+
+              {INTENSITIES.map((item, index) => {
+                const selected = intensity === item;
+
+                return (
+                  <Pressable
+                    key={item}
+                    disabled={saving}
+                    onPress={() => setIntensity(item)}
+                    style={[
+                      styles.option,
+                      selected && styles.activeOption,
+                    ]}
+                  >
+                    <Ionicons
+                      name={
+                        selected
+                          ? 'radio-button-on'
+                          : 'radio-button-off'
+                      }
+                      size={23}
+                      color={
+                        selected
+                          ? COLORS.primary
+                          : COLORS.muted
+                      }
+                    />
+
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.optionTitle}>
+                        {item}
+                      </Text>
+
+                      <Text style={styles.muted}>
+                        {DESCRIPTIONS[index]}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+
+              <Text style={styles.muted}>
+                Pilihan ini merupakan persepsi pribadi,
+                bukan pengukuran resmi skala MMI.
+              </Text>
+
+              {/* DESCRIPTION */}
+
+              <Text style={styles.sectionTitle}>
+                Catatan Tambahan
+              </Text>
+
+              <View style={styles.card}>
+                <TextInput
+                  style={styles.textArea}
+                  multiline
+                  textAlignVertical="top"
+                  placeholder="Ceritakan guncangan atau dampak yang dialami..."
+                  placeholderTextColor={COLORS.muted}
+                  value={description}
+                  onChangeText={setDescription}
+                  maxLength={500}
+                  editable={!saving}
+                />
+
+                <Text style={[
+                  styles.muted,
+                  { textAlign: 'right' },
+                ]}>
+                  {description.length}/500
+                </Text>
+              </View>
+
+              {/* PRIVACY */}
+
+              <Text style={styles.muted}>
+                Laporan disimpan secara lokal pada perangkat
+                dan tidak otomatis dikirim ke BMKG.
+                Hindari mencantumkan data pribadi.
+              </Text>
+
+              <Pressable
+                disabled={saving || !validEvent}
+                onPress={handleSave}
+                style={[
+                  styles.saveButton,
+                  (saving || !validEvent) && {
+                    opacity: 0.5,
+                  },
+                ]}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Ionicons
+                    name="document-text-outline"
+                    size={22}
+                    color="#FFFFFF"
+                  />
+                )}
+
+                <Text style={styles.saveText}>
+                  {saving
+                    ? 'Menyimpan...'
+                    : 'Simpan Laporan Lokal'}
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              {/* REPORT HISTORY */}
+
+              <Text style={styles.sectionTitle}>
+                Riwayat Laporan ({reports.length})
+              </Text>
+
+              {loading && (
+                <ActivityIndicator
+                  size="large"
+                  color={COLORS.primary}
+                />
+              )}
+
+              {!loading &&
+                !error &&
+                reports.length === 0 && (
+                  <View style={styles.empty}>
+                    <Ionicons
+                      name="document-text-outline"
+                      size={45}
+                      color={COLORS.muted}
+                    />
+
+                    <Text style={styles.optionTitle}>
+                      Belum ada laporan
+                    </Text>
+
+                    <Text style={styles.muted}>
+                      Laporan tersimpan akan muncul di sini.
+                    </Text>
+                  </View>
+                )}
+
+              {!loading && reports.map(report => (
+                <View
+                  key={report.id}
+                  style={styles.card}
+                >
+                  <View style={styles.historyHeader}>
+                    <View style={styles.historyIcon}>
+                      <Ionicons
+                        name="pulse-outline"
+                        color={COLORS.primary}
+                        size={26}
+                      />
+                    </View>
+
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.optionTitle}>
+                        M {report.earthquake.magnitude}
+                      </Text>
+
+                      <Text style={styles.muted}>
+                        {report.earthquake.region}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.separator} />
+
+                  <Text style={styles.detail}>
+                    Lokasi: {report.location}
+                  </Text>
+
+                  <Text style={styles.detail}>
+                    Guncangan: {report.intensity}
+                  </Text>
+
+                  {!!report.description && (
+                    <Text style={styles.detail}>
+                      Catatan: {report.description}
+                    </Text>
+                  )}
+
+                  <Text style={styles.muted}>
+                    Dicatat: {new Date(report.createdAt)
+                      .toLocaleString('id-ID')}
+                  </Text>
+
+                  <View style={styles.localBadge}>
+                    <Text style={styles.localBadgeText}>
+                      Tersimpan lokal Â· Belum dikirim
+                    </Text>
+                  </View>
+
+                  <View style={styles.actions}>
+                    <Pressable
+                      onPress={() => handleShare(report)}
+                      style={styles.shareButton}
+                    >
+                      <Ionicons
+                        name="share-social-outline"
+                        color={COLORS.primary}
+                        size={19}
+                      />
+
+                      <Text style={styles.link}>
+                        Bagikan
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => handleDelete(report)}
+                      style={styles.deleteButton}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        color="#DC2626"
+                        size={19}
+                      />
+
+                      <Text style={{
+                        color: '#DC2626',
+                        fontSize: 12,
+                      }}>
+                        Hapus
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </>
+          )}
+
+          {!!error && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>
+                {error}
+              </Text>
+            </View>
+          )}
+
+          {/* OFFICIAL REPORT CHANNEL */}
+
+          <Pressable
+            style={styles.officialButton}
+            onPress={() => openURL(OFFICIAL_REPORT_URL)}
+          >
+            <Ionicons
+              name="open-outline"
+              size={20}
+              color={COLORS.primary}
+            />
+
+            <Text style={styles.link}>
+              Buka Lencana BMKG
+            </Text>
+          </Pressable>
+
+          <Text style={styles.footer}>
+            CuacaKu bukan kanal pelaporan darurat resmi.
+            Gunakan layanan resmi BMKG untuk menyampaikan
+            laporan kepada instansi terkait.
+          </Text>
+
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
+  header: {
+    height: 64,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  headerButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  content: {
+    padding: 20,
+    paddingTop: 10,
+    paddingBottom: 30,
+    gap: 13,
+  },
+
+  tabs: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 13,
+    padding: 5,
+    gap: 5,
+  },
+
+  tab: {
+    flex: 1,
+    padding: 12,
+    alignItems: 'center',
+    borderRadius: 10,
+  },
+
+  activeTab: {
+    backgroundColor: COLORS.primary,
+  },
+
+  tabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+
+  banner: {
+    borderRadius: 17,
+    padding: 22,
+    gap: 9,
+  },
+
+  bannerTitle: {
+    fontSize: 23,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+
+  bannerText: {
+    fontSize: 12,
+    lineHeight: 20,
+    color: '#DDF5FF',
+  },
+
+  magnitude: {
+    fontSize: 38,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 6,
+  },
+
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+
+  input: {
+    flex: 1,
+    paddingVertical: 15,
+    color: COLORS.text,
+    fontSize: 13,
+  },
+
+  option: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  activeOption: {
+    borderColor: COLORS.primary,
+    backgroundColor: '#EAF4FF',
+  },
+
+  optionTitle: {
+    fontSize: 13,
+    color: COLORS.text,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+
+  muted: {
+    fontSize: 11,
+    color: COLORS.muted,
+    lineHeight: 18,
+  },
+
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 15,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  textArea: {
+    minHeight: 110,
+    color: COLORS.text,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+
+  separator: {
+    height: 1,
+    backgroundColor: '#A6B8CF50',
+  },
+
+  notice: {
+    backgroundColor: '#FFF4DF',
+    padding: 13,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  noticeText: {
+    flex: 1,
+    color: '#925B0B',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  saveButton: {
+    backgroundColor: '#FF9226',
+    borderRadius: 13,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+
+  saveText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+
+  historyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  historyIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  detail: {
+    fontSize: 13,
+    color: COLORS.text,
+    lineHeight: 20,
+  },
+
+  localBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFF4DF',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+
+  localBadgeText: {
+    color: '#925B0B',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+
+  shareButton: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#EAF4FF',
+    borderRadius: 10,
+    padding: 12,
+    gap: 7,
+  },
+
+  deleteButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FEE2E2',
+    borderRadius: 10,
+    padding: 12,
+    gap: 7,
+  },
+
+  empty: {
+    padding: 30,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    gap: 10,
+  },
+
+  errorBox: {
+    backgroundColor: '#FEE2E2',
+    borderRadius: 12,
+    padding: 13,
+  },
+
+  errorText: {
+    color: '#B91C1C',
+    fontSize: 12,
+  },
+
+  officialButton: {
+    padding: 15,
+    borderRadius: 12,
+    backgroundColor: '#EAF4FF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 9,
+  },
+
+  link: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+
+  footer: {
+    fontSize: 10,
+    lineHeight: 17,
+    textAlign: 'center',
+    color: COLORS.muted,
+  },
+});
+
+========== src/components/EpicenterMap.js ==========
+
+import React, {
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+import {
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+  StyleSheet,
+} from 'react-native';
+
+import MapView, {
+  Marker,
+  Polyline,
+} from 'react-native-maps';
+
+import * as Location from 'expo-location';
+
+import { Ionicons } from '@expo/vector-icons';
+
+import { COLORS } from '../constants/colors';
+
+import {
+  getEpicenter,
+  calculateDistance,
+  formatDistance,
+} from '../utils/earthquake';
+
+// GPS timeout
+function withTimeout(promise, duration) {
+  let timer;
+
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(
+        'GPS belum mendapatkan posisi. Coba lagi.'
+      ));
+    }, duration);
+  });
+
+  return Promise.race([promise, timeout])
+    .finally(() => clearTimeout(timer));
+}
+
+export default function EpicenterMap({
+  earthquake,
+}) {
+  const mapRef = useRef(null);
+  const mounted = useRef(true);
+  const lock = useRef(false);
+
+  const [userLocation, setUserLocation] =
+    useState(null);
+
+  const [locating, setLocating] =
+    useState(false);
+
+  const [error, setError] =
+    useState('');
+
+  const epicenter = getEpicenter(earthquake);
+
+  const distance = calculateDistance(
+    userLocation,
+    epicenter
+  );
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // ==============================================
+  // GET USER LOCATION
+  // ==============================================
+
+  async function detectUserLocation() {
+    if (lock.current) return;
+
+    lock.current = true;
+
+    setLocating(true);
+    setError('');
+
+    try {
+      const permission =
+        await Location
+          .requestForegroundPermissionsAsync();
+
+      if (!permission.granted) {
+        throw new Error(
+          'Izin akses lokasi belum diberikan.'
+        );
+      }
+
+      const enabled =
+        await Location.hasServicesEnabledAsync();
+
+      if (!enabled) {
+        throw new Error(
+          'Aktifkan GPS pada perangkat.'
+        );
+      }
+
+      const position = await withTimeout(
+        Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        }),
+        20000
+      );
+
+      if (!mounted.current) return;
+
+      setUserLocation({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        timestamp: position.timestamp,
+      });
+
+    } catch (err) {
+      if (mounted.current) {
+        setError(
+          err.message ||
+          'Gagal mendeteksi lokasi.'
+        );
+      }
+
+    } finally {
+      lock.current = false;
+
+      if (mounted.current) {
+        setLocating(false);
+      }
+    }
+  }
+
+  // ==============================================
+  // MAP CONTROLS
+  // ==============================================
+
+  function focusEpicenter() {
+    if (!epicenter) return;
+
+    mapRef.current?.animateToRegion({
+      ...epicenter,
+      latitudeDelta: 3.5,
+      longitudeDelta: 3.5,
+    }, 700);
+  }
+
+  function showBothLocations() {
+    if (!epicenter || !userLocation) return;
+
+    mapRef.current?.fitToCoordinates(
+      [
+        epicenter,
+        {
+          latitude: userLocation.latitude,
+          longitude: userLocation.longitude,
+        },
+      ],
+      {
+        edgePadding: {
+          top: 60,
+          right: 60,
+          bottom: 60,
+          left: 60,
+        },
+        animated: true,
+      }
+    );
+  }
+
+  // ==============================================
+  // INVALID COORDINATES
+  // ==============================================
+
+  if (!epicenter) {
+    return (
+      <View style={styles.empty}>
+        <Ionicons
+          name="map-outline"
+          size={40}
+          color={COLORS.muted}
+        />
+
+        <Text style={styles.emptyText}>
+          Koordinat episentrum tidak tersedia.
+        </Text>
+      </View>
+    );
+  }
+
+  // ==============================================
+  // MAP UI
+  // ==============================================
+
+  return (
+    <View style={styles.container}>
+
+      <View style={styles.mapContainer}>
+        <MapView
+          key={
+            `${epicenter.latitude},${epicenter.longitude}`
+          }
+          ref={mapRef}
+          style={styles.map}
+          initialRegion={{
+            ...epicenter,
+            latitudeDelta: 3.5,
+            longitudeDelta: 3.5,
+          }}
+          mapType="standard"
+          showsCompass
+          showsMyLocationButton={false}
+          toolbarEnabled={false}
+          rotateEnabled={false}
+          pitchEnabled={false}
+        >
+
+          {/* Earthquake marker */}
+
+          <Marker
+            coordinate={epicenter}
+            title={
+              `Gempa M ${earthquake?.Magnitude || 'â€”'}`
+            }
+            description={
+              earthquake?.Wilayah || 'Episentrum BMKG'
+            }
+            pinColor="#E74747"
+          />
+
+          {/* User location marker */}
+
+          {!!userLocation && (
+            <Marker
+              coordinate={{
+                latitude: userLocation.latitude,
+                longitude: userLocation.longitude,
+              }}
+              title="Lokasi GPS Anda"
+              pinColor="#0064D9"
+            />
+          )}
+
+          {/* Distance line */}
+
+          {!!userLocation && (
+            <Polyline
+              coordinates={[
+                {
+                  latitude: userLocation.latitude,
+                  longitude: userLocation.longitude,
+                },
+                epicenter,
+              ]}
+              strokeColor="#0064D9"
+              strokeWidth={2}
+              geodesic
+            />
+          )}
+
+        </MapView>
+
+        {/* Magnitude overlay */}
+
+        <View
+          pointerEvents="none"
+          style={styles.magnitudeBadge}
+        >
+          <Text style={styles.magnitudeLabel}>
+            Magnitudo
+          </Text>
+
+          <Text style={styles.magnitudeValue}>
+            {earthquake?.Magnitude || 'â€”'}
+          </Text>
+        </View>
+
+        {/* Focus map button */}
+
+        <Pressable
+          style={styles.focusButton}
+          onPress={focusEpicenter}
+          accessibilityLabel="Fokus episentrum"
+        >
+          <Ionicons
+            name="locate-outline"
+            size={23}
+            color={COLORS.primary}
+          />
+        </Pressable>
+
+      </View>
+
+      {/* GPS information */}
+
+      <View style={styles.distanceCard}>
+
+        <View style={styles.distanceIcon}>
+          <Ionicons
+            name="navigate-outline"
+            size={25}
+            color={COLORS.primary}
+          />
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text style={styles.distanceLabel}>
+            Jarak dari lokasi Anda
+          </Text>
+
+          <Text style={styles.distanceValue}>
+            {formatDistance(distance)}
+          </Text>
+
+          <Text style={styles.distanceNote}>
+            Perkiraan jarak permukaan ke episentrum
+          </Text>
+        </View>
+
+        <Pressable
+          style={styles.gpsButton}
+          onPress={detectUserLocation}
+          disabled={locating}
+          accessibilityLabel="Deteksi lokasi GPS"
+        >
+          {locating ? (
+            <ActivityIndicator
+              size="small"
+              color="#FFFFFF"
+            />
+          ) : (
+            <Ionicons
+              name="locate"
+              size={22}
+              color="#FFFFFF"
+            />
+          )}
+        </Pressable>
+      </View>
+
+      {!!userLocation && (
+        <>
+          <Text style={styles.source}>
+            Posisi GPS diambil{' '}
+            {new Date(userLocation.timestamp)
+              .toLocaleTimeString('id-ID')}
+          </Text>
+
+          <Pressable
+            onPress={showBothLocations}
+            style={styles.viewLocationsButton}
+          >
+            <Ionicons
+              name="map-outline"
+              size={18}
+              color={COLORS.primary}
+            />
+
+            <Text style={styles.viewLocationsText}>
+              Tampilkan kedua lokasi
+            </Text>
+          </Pressable>
+        </>
+      )}
+
+      {!!error && (
+        <Text style={styles.error}>
+          {error}
+        </Text>
+      )}
+
+      <Text style={styles.source}>
+        Episentrum: BMKG Â· Jarak merupakan perkiraan.
+      </Text>
+
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: 10,
+  },
+
+  mapContainer: {
+    height: 250,
+    borderRadius: 13,
+    overflow: 'hidden',
+    backgroundColor: '#B6E5F2',
+  },
+
+  map: {
+    width: '100%',
+    height: '100%',
+  },
+
+  magnitudeBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 13,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    elevation: 3,
+  },
+
+  magnitudeLabel: {
+    fontSize: 10,
+    color: COLORS.muted,
+  },
+
+  magnitudeValue: {
+    fontSize: 29,
+    color: COLORS.primary,
+    fontWeight: '800',
+  },
+
+  focusButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+  },
+
+  distanceCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  distanceIcon: {
+    width: 40,
+    height: 40,
+    backgroundColor: '#EAF4FF',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  distanceLabel: {
+    fontSize: 10,
+    color: COLORS.muted,
+  },
+
+  distanceValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginVertical: 3,
+  },
+
+  distanceNote: {
+    fontSize: 9,
+    color: COLORS.muted,
+  },
+
+  gpsButton: {
+    width: 41,
+    height: 41,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  viewLocationsButton: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    padding: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+
+  viewLocationsText: {
+    color: COLORS.primary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  empty: {
+    height: 200,
+    borderRadius: 13,
+    backgroundColor: '#EAF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+
+  emptyText: {
+    fontSize: 12,
+    color: COLORS.muted,
+    textAlign: 'center',
+  },
+
+  source: {
+    fontSize: 10,
+    color: '#163C66',
+    textAlign: 'center',
+  },
+
+  error: {
+    backgroundColor: '#FFF0F0',
+    color: '#B83939',
+    fontSize: 12,
+    padding: 10,
+    borderRadius: 10,
+  },
+});
+
+========== src/components/ConnectionBanner.js ==========
+
+import React from 'react';
+
+import {
+  View,
+  Text,
+  StyleSheet,
+} from 'react-native';
+
+import {
+  useNetInfo,
+} from '@react-native-community/netinfo';
+
+import { Ionicons } from '@expo/vector-icons';
+
+export default function ConnectionBanner() {
+  const network = useNetInfo();
+
+  const offline =
+    network.isConnected === false ||
+    network.isInternetReachable === false;
+
+  if (!offline) {
+    return null;
+  }
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.iconBox}>
+        <Ionicons
+          name="cloud-offline-outline"
+          size={24}
+          color="#B7791F"
+        />
+      </View>
+
+      <View style={{ flex: 1 }}>
+        <Text style={styles.title}>
+          Mode Offline
+        </Text>
+
+        <Text style={styles.description}>
+          Informasi terbaru belum dapat diambil.
+          Data tersimpan mungkin ditampilkan.
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF4DF',
+    marginHorizontal: 20,
+    marginBottom: 5,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: '#F4DBAA',
+    padding: 12,
+    gap: 11,
+  },
+
+  iconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: '#FFE8BA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  title: {
+    color: '#925B0B',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  description: {
+    fontSize: 11,
+    color: '#A17027',
+    lineHeight: 17,
+    marginTop: 4,
+  },
+});
+
+========== src/styles/appStyles.js ==========
+import { StyleSheet } from 'react-native';
+import { COLORS } from '../constants/colors';
+import {
+  LIGHT_THEME,
+} from '../constants/themes';
+
+import {
+  useThemedStyles,
+} from '../context/ThemeContext';
+function createAppStyles(COLORS) {
+  return StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+
+  content: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 24,
+    gap: 14,
+  },
+
+  header: {
+    height: 62,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  logo: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  headerButton: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+    gap: 10,
+  },
+
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  sectionAction: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+
+  weatherCard: {
+    borderRadius: 16,
+    padding: 19,
+    overflow: 'hidden',
+  },
+
+  weatherDate: {
+    fontSize: 11,
+    color: '#E1F6FF',
+  },
+
+  weatherLocation: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.white,
+    marginTop: 5,
+  },
+
+  weatherMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 12,
+    minHeight: 130,
+  },
+
+  temperature: {
+    fontSize: 64,
+    fontWeight: '800',
+    color: COLORS.white,
+    letterSpacing: -3,
+  },
+
+  weatherCondition: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+
+  forecastTime: {
+    color: '#DDF5FF',
+    fontSize: 10,
+    marginTop: 5,
+  },
+
+  weatherMetrics: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0, 71, 127, 0.22)',
+    borderRadius: 12,
+    paddingVertical: 17,
+    paddingHorizontal: 5,
+    marginTop: 17,
+  },
+
+  weatherMetric: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  metricValue: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+
+  metricLabel: {
+    fontSize: 10,
+    color: '#D8F1FF',
+    textAlign: 'center',
+  },
+
+  earthquakeCard: {
+    backgroundColor: '#78CDE7',
+    borderRadius: 16,
+    padding: 12,
+    gap: 10,
+    overflow: 'hidden',
+  },
+
+  mapImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 10,
+    backgroundColor: '#B6E5F2',
+  },
+
+  mapEmpty: {
+    height: 170,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+
+  mapEmptyText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+  },
+
+  earthquakeMetrics: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(26, 100, 140, 0.30)',
+    borderRadius: 10,
+    paddingVertical: 15,
+    paddingHorizontal: 3,
+  },
+
+  locationBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    padding: 15,
+  },
+
+  locationText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+
+  orangeButton: {
+    backgroundColor: COLORS.orange,
+    borderRadius: 13,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  orangeButtonText: {
+    color: COLORS.white,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+
+  hourList: {
+    gap: 9,
+    paddingVertical: 4,
+  },
+
+  hourCard: {
+    width: 65,
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 15,
+    gap: 9,
+  },
+
+  activeHourCard: {
+    backgroundColor: '#EAF4FF',
+  },
+
+  hourTime: {
+    fontSize: 11,
+    color: COLORS.muted,
+  },
+
+  hourTemperature: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  dailyCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 13,
+    padding: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    elevation: 1,
+  },
+
+  dailyTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+
+  dailySubtitle: {
+    fontSize: 10,
+    color: COLORS.muted,
+    marginTop: 5,
+    lineHeight: 15,
+  },
+
+  dailyIcon: {
+    flex: 1,
+    alignItems: 'center',
+  },
+
+  quakeTabs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  quakeTab: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+
+  activeQuakeTab: {
+    borderColor: COLORS.primary,
+    backgroundColor: '#F0F7FF',
+  },
+
+  quakeTabText: {
+    fontSize: 12,
+    color: COLORS.muted,
+  },
+
+  activeQuakeTabText: {
+    color: COLORS.primary,
+    fontWeight: '700',
+  },
+
+  quakeDetailCard: {
+    borderRadius: 13,
+    backgroundColor: COLORS.white,
+    padding: 17,
+    gap: 17,
+    elevation: 1,
+  },
+
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+
+  detailText: {
+    flex: 1,
+    color: COLORS.text,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+
+  magnitudeBadge: {
+    backgroundColor: '#E7F3FF',
+    padding: 13,
+    borderRadius: 12,
+  },
+
+  magnitudeText: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: COLORS.primary,
+  },
+
+  menuCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.white,
+    padding: 14,
+    borderRadius: 15,
+    gap: 12,
+  },
+
+  menuIcon: {
+    width: 45,
+    height: 45,
+    borderRadius: 12,
+    backgroundColor: '#EDF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  bottomNavigation: {
+    backgroundColor: COLORS.white,
+    flexDirection: 'row',
+    paddingTop: 10,
+    paddingBottom: 8,
+    paddingHorizontal: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+
+  navItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  navIcon: {
+    width: 45,
+    height: 45,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  activeNavIcon: {
+    backgroundColor: COLORS.primary,
+  },
+
+  statusBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+  },
+
+  errorBox: {
+    backgroundColor: '#FFF0F0',
+    borderRadius: 10,
+    padding: 12,
+  },
+
+  errorText: {
+    color: '#B83939',
+    fontSize: 12,
+  },
+
+  mutedText: {
+    color: COLORS.muted,
+    fontSize: 12,
+  },
+
+  sourceText: {
+    textAlign: 'center',
+    fontSize: 10,
+    color: COLORS.muted,
+    marginVertical: 7,
+    lineHeight: 16,
+  },
+});
+}
+
+export function useAppStyles() {
+  return useThemedStyles(createAppStyles);
+}
+
+const styles = createAppStyles(LIGHT_THEME);
+
+export default styles;
+========== src/constants/themes.js ==========
+export const LIGHT_THEME = {
+  primary: '#0064D9',
+  secondary: '#00BFE5',
+  orange: '#FF9226',
+
+  background: '#F7F9FC',
+  surface: '#FFFFFF',
+  surfaceSecondary: '#EAF4FF',
+
+  white: '#FFFFFF',
+  text: '#10223B',
+  muted: '#64748B',
+  border: '#EDF0F4',
+
+  input: '#EAF0F6',
+  navigation: '#FFFFFF',
+  activeTab: '#0064D9',
+  onPrimary: '#FFFFFF',
+
+  success: '#15803D',
+  warning: '#925B0B',
+  danger: '#B91C1C',
+
+  successBackground: '#DCFCE7',
+  warningBackground: '#FFF4DF',
+  dangerBackground: '#FEE2E2',
+
+  weatherGradient: [
+    '#0054CC',
+    '#00BCE6',
+  ],
+
+  earthquakeCard: '#78CDE7',
+  earthquakeMetrics: '#5EACC5',
+
+  skeleton: '#E2E8F0',
+  skeletonHighlight: '#F1F5F9',
+
+  overlay: 'rgba(0,0,0,0.35)',
+  statusBar: 'dark-content',
+};
+
+export const DARK_THEME = {
+  primary: '#60A5FA',
+  secondary: '#38BDF8',
+  orange: '#F59E42',
+
+  background: '#0B1220',
+  surface: '#172336',
+  surfaceSecondary: '#1E3048',
+
+  white: '#FFFFFF',
+  text: '#F1F5F9',
+  muted: '#A2B2C8',
+  border: '#293950',
+
+  input: '#1E293B',
+  navigation: '#111C2D',
+  activeTab: '#2563EB',
+  onPrimary: '#0B1220',
+
+  success: '#4ADE80',
+  warning: '#FCD34D',
+  danger: '#FCA5A5',
+
+  successBackground: '#123323',
+  warningBackground: '#382B17',
+  dangerBackground: '#3F2028',
+
+  weatherGradient: [
+    '#162A55',
+    '#21668F',
+  ],
+
+  earthquakeCard: '#193B52',
+  earthquakeMetrics: '#244B63',
+
+  skeleton: '#253348',
+  skeletonHighlight: '#34445B',
+
+  overlay: 'rgba(0,0,0,0.65)',
+  statusBar: 'light-content',
+};
